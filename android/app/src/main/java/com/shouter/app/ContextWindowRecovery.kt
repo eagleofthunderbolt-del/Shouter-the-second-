@@ -22,7 +22,11 @@ object ContextWindowRecovery {
         }
         if (key in handledWindows) return true
 
-        val newChat = findNewChatControl(root) ?: return false
+        val newChat = findNewChatControl(root)
+        if (newChat == null) {
+            ShouterDiagnostics.record(service, "CONTEXT", "Context window full; waiting for visible New Chat control in $packageName")
+            return true
+        }
         val clicked = try {
             newChat.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         } finally {
@@ -34,7 +38,7 @@ object ContextWindowRecovery {
         } else {
             ShouterDiagnostics.record(service, "FAILURE", "Context window full; New Chat click failed in $packageName")
         }
-        return clicked
+        return true
     }
 
     private fun containsContextLimitMessage(root: AccessibilityNodeInfo): Boolean {
