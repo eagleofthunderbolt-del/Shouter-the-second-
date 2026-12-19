@@ -99,55 +99,53 @@ class ShouterAccessibilityService : AccessibilityService() {
      */
     private fun scheduleContextRecovery(profile: AppProfile, windowId: Int) {
         Handler(Looper.getMainLooper()).postDelayed({
-            if (activeInstance !== this || !isShouterEnabled()) return@postDelayed
+            attemptContextRecovery(profile, windowId, 0)
+        }, 3_000L)
+    }
 
-            val root = findTargetWindow(windowId, profile.packageName)
-            if (root == null) {
+    /**
+     * The required three-second wait happens first. If Android has not exposed
+     * the new conversation window yet, briefly wait for that window instead
+     * of abandoning recovery on the first lookup.
+     */
+    private fun attemptContextRecovery(profile: AppProfile, windowId: Int, retry: Int) {
+        if (activeInstance !== this || !isShouterEnabled()) return
+        val root = findTargetWindow(windowId, profile.packageName)
+        if (root == null) {
+            if (retry < 20) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    attemptContextRecovery(profile, windowId, retry + 1)
+                }, 250L)
+            } else {
                 ShouterDiagnostics.record(
                     this,
                     "FAILURE",
-                    "New Chat opened, but target window was unavailable after 3-second wait"
+                    "New Chat opened, but target window remained unavailable after 8-second total wait"
                 )
                 recordAction("Context recovery failed: new chat window unavailable")
-                return@postDelayed
             }
+            return
+        }
 
-            try {
-                ShouterDiagnostics.record(
-                    this,
-                    "ACTION",
-                    "Three-second wait complete; retrying activation in new chat"
-                )
-                when (profile.sendActivation(root, this, windowId)) {
-                    ActivationResult.SENT -> {
-                        ShouterDiagnostics.record(
-                            this,
-                            "ACTION",
-                            "Recovery Send click accepted by Android UI"
-                        )
-                        recordAction("Context recovery Send click accepted")
-                    }
-                    ActivationResult.FAILED -> {
-                        ShouterDiagnostics.record(
-                            this,
-                            "FAILURE",
-                            "Activation retry failed in new chat"
-                        )
-                        recordAction("Context recovery failed during retry")
-                    }
-                    ActivationResult.PENDING -> {
-                        ShouterDiagnostics.record(
-                            this,
-                            "ACTION",
-                            "Recovery activation inserted; Chrome Send check scheduled"
-                        )
-                        recordAction("Context recovery waiting for Chrome Send check")
-                    }
+        try {
+            ShouterDiagnostics.record(this, "ACTION", "New Chat window found; retrying activation after recovery wait")
+            when (profile.sendActivation(root, this, windowId)) {
+                ActivationResult.SENT -> {
+                    ShouterDiagnostics.record(this, "ACTION", "Recovery Send click accepted by Android UI")
+                    recordAction("Context recovery Send click accepted")
                 }
-            } finally {
-                root.recycle()
+                ActivationResult.FAILED -> {
+                    ShouterDiagnostics.record(this, "FAILURE", "Activation retry failed in new chat")
+                    recordAction("Context recovery failed during retry")
+                }
+                ActivationResult.PENDING -> {
+                    ShouterDiagnostics.record(this, "ACTION", "Recovery activation inserted; Chrome Send check scheduled")
+                    recordAction("Context recovery waiting for Chrome Send check")
+                }
             }
-        }, 3_000L)
+        } finally {
+            root.recycle()
+        }
     }
 
     private fun recordDetected(command: ShouterCommand, packageName: String) {
