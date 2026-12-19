@@ -357,7 +357,7 @@ abstract class AccessibilityAppProfile(
 
     private companion object {
         const val MAX_NODES = 3000
-        const val CHROME_SEND_DELAY_MS = 250L
+        const val CHROME_SEND_DELAY_MS = 750L
         const val MAX_ANCESTOR_DEPTH = 4
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
     }
