@@ -11,17 +11,17 @@ object ContextWindowRecovery {
     fun checkAndOpenNewChat(service: AccessibilityService, root: AccessibilityNodeInfo,
         packageName: String, windowId: Int, onNewChatClicked: () -> Unit): Boolean {
         if (packageName != "com.openai.chatgpt" && packageName != "com.android.chrome") return false
-        val key = "$" + "{packageName}:$" + "{windowId}"
+        val key = packageName + ":" + windowId
         val reason = findContextLimitMessage(root)
         if (reason == null) {
             handledWindows.remove(key)
             return false
         }
         if (key in handledWindows) return true
-        ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message detected ($" + "{reason}) in $" + "{packageName}")
+        ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message detected (" + reason + ") in " + packageName)
         val newChat = findNewChatControl(root)
         if (newChat == null) {
-            ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message found; New Chat control not uniquely identified in $" + "{packageName}")
+            ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message found; New Chat control not uniquely identified in " + packageName)
             return true
         }
         val clicked = try { newChat.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
@@ -29,10 +29,10 @@ object ContextWindowRecovery {
             finally { newChat.recycle() }
         if (clicked) {
             handledWindows.add(key)
-            ShouterDiagnostics.record(service, "CONTEXT", "New Chat click accepted in $" + "{packageName}; recovery timer started")
+            ShouterDiagnostics.record(service, "CONTEXT", "New Chat click accepted in " + packageName + "; recovery timer started")
             onNewChatClicked()
         } else {
-            ShouterDiagnostics.record(service, "FAILURE", "New Chat click was rejected in $" + "{packageName}; will retry on next accessibility event")
+            ShouterDiagnostics.record(service, "FAILURE", "New Chat click was rejected in " + packageName + "; will retry on next accessibility event")
         }
         return true
     }
