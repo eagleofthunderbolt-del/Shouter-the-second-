@@ -128,6 +128,10 @@ class ShouterAccessibilityService : AccessibilityService() {
                 ShouterDiagnostics.record(this, "FAILURE", "Activation attempt failed · ${command.id}")
                 recordAction("Command detected, but activation could not be sent · ${command.id}")
             }
+            ActivationResult.PENDING -> {
+                ShouterDiagnostics.record(this, "ACTION", "Chrome Send identification scheduled; waiting for refreshed accessibility tree · ${command.id}")
+                recordAction("Waiting for Chrome Send control · ${command.id}")
+            }
         }
     }
 
