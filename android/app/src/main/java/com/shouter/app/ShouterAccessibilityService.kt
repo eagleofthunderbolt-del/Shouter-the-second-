@@ -68,6 +68,9 @@ class ShouterAccessibilityService : AccessibilityService() {
             "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
         }
         ShouterUiInspector.capture(this, root, packageName, window.id)
+        if (ContextWindowRecovery.checkAndOpenNewChat(this, root, packageName, window.id)) {
+            return
+        }
 
         profile.findCommands(root).forEach { command ->
             if (command.id in handledIds) {
