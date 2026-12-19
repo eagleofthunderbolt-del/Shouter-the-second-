@@ -23,7 +23,7 @@ class ShouterAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, true).apply()
+        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, true).apply()\n        ShouterDiagnostics.record(this, "SERVICE", "Accessibility service connected")
         recordAction("Monitoring service connected")
     }
 
@@ -43,7 +43,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, false).apply()
+        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, false).apply()\n        ShouterDiagnostics.record(this, "SERVICE", "Accessibility service stopped")
         recordAction("Monitoring service stopped")
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -113,13 +113,13 @@ class ShouterAccessibilityService : AccessibilityService() {
         val root = findTargetWindow(windowId, profile.packageName)
         if (root == null) {
             pendingIds.remove(command.id)
-            recordAction("Command found, but target window was unavailable")
+            ShouterDiagnostics.record(this, "FAILURE", "Target app window unavailable · ${command.id}")\n            recordAction("Command found, but target window was unavailable")
             return
         }
 
-        when (profile.sendActivation(root)) {
+        ShouterDiagnostics.record(this, "ACTION", "Attempting activation in ${profile.packageName} · ${command.id}")\n        when (profile.sendActivation(root, this)) {
             ActivationResult.SENT -> {
-                recordAction("Activation text sent · awaiting UI update")
+                ShouterDiagnostics.record(this, "LIMIT", "Android accepted Send click; remote receipt is not observable here · ${command.id}")\n                recordAction("UI click accepted · server receipt not verifiable")
                 handler.postDelayed({
                     val freshRoot = findTargetWindow(windowId, profile.packageName)
                     if (freshRoot != null && profile.recoverContextFull(freshRoot)) {
@@ -138,7 +138,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             }
             ActivationResult.FAILED -> {
                 pendingIds.remove(command.id)
-                recordAction("Command detected, but activation could not be sent")
+                ShouterDiagnostics.record(this, "FAILURE", "Activation attempt failed · ${command.id}")\n                recordAction("Command detected, but activation could not be sent")
             }
         }
     }
@@ -151,7 +151,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     ) {
         if (isRecoveryAttempt || !retryScheduled.add(command.id)) {
             pendingIds.remove(command.id)
-            recordAction("New-chat recovery did not complete")
+            ShouterDiagnostics.record(this, "FAILURE", "New-chat recovery exhausted · ${command.id}")\n            recordAction("New-chat recovery did not complete")
             return
         }
         handler.postDelayed({
