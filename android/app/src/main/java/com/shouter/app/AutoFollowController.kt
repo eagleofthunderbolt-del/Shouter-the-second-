@@ -45,7 +45,7 @@ internal class AutoFollowController(
     private fun followOneStep() {
         val packageName = requestedPackage ?: return
         val root = obtainLargestAppWindow(packageName) ?: run {
-            postTick(FOLLOW_INTERVAL_MS)
+            requestedPackage = null
             return
         }
 
