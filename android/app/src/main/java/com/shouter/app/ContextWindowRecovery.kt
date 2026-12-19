@@ -11,7 +11,8 @@ object ContextWindowRecovery {
         service: AccessibilityService,
         root: AccessibilityNodeInfo,
         packageName: String,
-        windowId: Int
+        windowId: Int,
+        onNewChatClicked: () -> Unit
     ): Boolean {
         if (packageName != "com.openai.chatgpt" && packageName != "com.android.chrome") return false
 
@@ -35,6 +36,7 @@ object ContextWindowRecovery {
         if (clicked) {
             handledWindows.add(key)
             ShouterDiagnostics.record(service, "CONTEXT", "Context window full; New Chat clicked in $packageName")
+            onNewChatClicked()
         } else {
             ShouterDiagnostics.record(service, "FAILURE", "Context window full; New Chat click failed in $packageName")
         }
