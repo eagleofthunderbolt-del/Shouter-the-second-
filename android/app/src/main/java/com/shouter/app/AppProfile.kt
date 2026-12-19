@@ -74,7 +74,13 @@ abstract class AccessibilityAppProfile(
         return try {
             ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
             val send = if (packageName == "com.android.chrome") {
-                findUniqueChromeSendControl(freshRoot)
+                val result = findUniqueChromeSendControlWithDiagnostics(freshRoot)
+                ShouterDiagnostics.record(
+                    context,
+                    "CHROME SEND",
+                    "labelMatches=${result.labelMatches}, visibleLabels=${result.visibleLabels}, enabledLabels=${result.enabledLabels}, clickableAncestors=${result.clickableAncestors}, uniqueCandidates=${result.uniqueCandidates}, traversalTruncated=${result.traversalTruncated}"
+                )
+                result.control
             } else {
                 findUniqueSendControl(freshRoot)
                     ?: if (packageName == "com.openai.chatgpt") {
@@ -153,8 +159,88 @@ abstract class AccessibilityAppProfile(
      * (for example text="Send" and contentDescription="send"). Match each
      * field independently instead of comparing their concatenation.
      */
-    private fun findUniqueChromeSendControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
-        findUniqueSendControl(root, ::hasChromeSendLabel)
+    private data class ChromeSendSearchResult(
+        val control: AccessibilityNodeInfo?,
+        val labelMatches: Int,
+        val visibleLabels: Int,
+        val enabledLabels: Int,
+        val clickableAncestors: Int,
+        val uniqueCandidates: Int,
+        val traversalTruncated: Boolean
+    )
+
+    /**
+     * Chrome-only instrumentation. It records counts and control state only,
+     * never the text or description values themselves.
+     */
+    private fun findUniqueChromeSendControlWithDiagnostics(
+        root: AccessibilityNodeInfo
+    ): ChromeSendSearchResult {
+        val candidates = linkedMapOf<String, AccessibilityNodeInfo>()
+        var visited = 0
+        var labelMatches = 0
+        var visibleLabels = 0
+        var enabledLabels = 0
+        var clickableAncestors = 0
+
+        fun visit(node: AccessibilityNodeInfo) {
+            if (++visited > MAX_NODES) return
+            try {
+                if (hasChromeSendLabel(node)) {
+                    labelMatches++
+                    if (node.isVisibleToUser) visibleLabels++
+                    if (node.isEnabled) enabledLabels++
+                    if (node.isVisibleToUser && node.isEnabled) {
+                        var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
+                        var depth = 0
+                        while (current != null && depth <= MAX_ANCESTOR_DEPTH) {
+                            if (current.isVisibleToUser && current.isEnabled && current.isClickable) {
+                                clickableAncestors++
+                                val key = sendNodeIdentity(current)
+                                if (!candidates.containsKey(key)) {
+                                    candidates[key] = AccessibilityNodeInfo.obtain(current)
+                                }
+                                current.recycle()
+                                current = null
+                                break
+                            }
+                            val parent = try { current.parent } catch (_: RuntimeException) { null }
+                            current.recycle()
+                            current = parent
+                            depth++
+                        }
+                        current?.recycle()
+                    }
+                }
+                for (index in 0 until node.childCount) {
+                    if (visited >= MAX_NODES) break
+                    val child = try { node.getChild(index) } catch (_: RuntimeException) { null } ?: continue
+                    try { visit(child) } finally { child.recycle() }
+                }
+            } catch (_: RuntimeException) {
+                // Accessibility nodes can become stale while the app redraws.
+            }
+        }
+
+        visit(root)
+        val truncated = visited > MAX_NODES
+        val uniqueCount = candidates.size
+        val control = if (!truncated && uniqueCount == 1) {
+            candidates.values.single()
+        } else {
+            candidates.values.forEach { it.recycle() }
+            null
+        }
+        return ChromeSendSearchResult(
+            control = control,
+            labelMatches = labelMatches,
+            visibleLabels = visibleLabels,
+            enabledLabels = enabledLabels,
+            clickableAncestors = clickableAncestors,
+            uniqueCandidates = uniqueCount,
+            traversalTruncated = truncated
+        )
+    }
 
     private fun findUniqueSendControl(
         root: AccessibilityNodeInfo,
