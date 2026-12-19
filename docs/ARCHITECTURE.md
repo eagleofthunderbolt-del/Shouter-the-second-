@@ -1,83 +1,51 @@
 # Shouter Architecture
 
-## Goal
-
-One small command backbone serves two separate integrations:
-
-- GPT Android: the native ChatGPT Android app.
-- GPT Web: ChatGPT opened in Google Chrome, implemented as a Chrome extension.
-
-Both integrations follow the same command format and action rules.
-
-## Backbone
-
-The backbone has three responsibilities.
-
-### 1. CommandParser
-
-- Finds a Shouter command.
-- Reads its command type.
-- Reads its unique ID.
-- Reads the optional message.
-- Rejects text that does not match the command format.
-
-### 2. OccurrenceHandler
-
-- Receives the parsed command and its ID.
-- Checks whether that ID has already been handled.
-- Ignores an ID already handled.
-- Passes a new ID to the ActionController once.
-- Keeps the handled IDs for the running Shouter session.
-
-The command ID, not the comment's text or location, distinguishes separate commands.
-
-### 3. ActionController
-
-Applies the command rules:
-
-| Command | Action |
-| --- | --- |
-| `//Shouter-ImDeactivating` | Ask the integration to insert and send `Wake up and read`. |
-| `//Shouter-NotifyButContinue (message)` | Notify the owner with the message, then ask the integration to insert and send `Wake up and read`. Shouter stays ON. |
-| `//Shouter-NotifyOwner (message)` | Notify the owner with the message, then turn Shouter OFF. |
-
-The ActionController decides what should happen. The integration performs app-specific UI operations such as entering and sending text.
-
-## Integrations
-
-### GPT Android
-
-Observes the native ChatGPT Android conversation and performs the required composer operation through Android capabilities.
-
-### GPT Web
-
-Observes ChatGPT Web in Chrome and performs the required composer operation through the Chrome extension.
-
-The integrations translate their app-specific observations into the shared command format and carry out the actions requested by the backbone.
-
-## Simple processing flow
+Keep it small: one Android Accessibility Service, two app profiles, and shared command logic.
 
 ```text
-GPT Android adapter ─┐
-                    ├─> CommandParser -> OccurrenceHandler -> ActionController
-GPT Web adapter ────┘                                      |
-                                                           v
-                                             requested integration action
+ChatGPT Android ─┐
+                 ├─> One Accessibility Service
+ChatGPT in Chrome┘             |
+                               v
+                       App profile selected
+                               |
+                               v
+                      Shared command logic
+                               |
+                               v
+                    Action through same profile
+                               |
+                               v
+                      Same app that sent command
 ```
 
-## Deliberate simplicity
+## What each part does
 
-- No workflow builder.
-- No response-completion detection prerequisite.
-- No cross-platform framework added just for appearance.
-- No comment-identity algorithm.
-- No large response history or command database.
-- Handled IDs are kept in memory for the running session.
+- **Accessibility Service:** observes the active app and reads its accessible UI tree.
+- **App profile:** recognizes the target app, finds commands in its UI, and knows how to enter and send text in that app.
+- **Shared command logic:** parses commands, checks UUIDs, sends notifications, and chooses the required action.
 
-## Known trade-off
+The profile that finds a command is also the profile used to perform the action. A command found in ChatGPT Web must be answered in ChatGPT Web, not in the native ChatGPT app.
 
-If Shouter's process is stopped and restarted while an old command is still visible, its in-memory handled-ID set is lost. That old command may be handled again. This first version favors a small implementation over persistent history.
+## Targets
 
-## Implementation status
+- GPT Android: `com.openai.chatgpt`
+- GPT Web in Android Chrome: `com.android.chrome`
 
-This document defines the intended design. It does not claim that either integration or the backbone has been implemented or tested.
+Both targets use the same Android Accessibility Service. No Chrome extension is used in this Android design.
+
+## Command behavior
+
+| Command | Behavior |
+| --- | --- |
+| `//Shouter-ImDeactivating` | Insert and send `Wake up and read` in the originating app. |
+| `//Shouter-NotifyButContinue (message)` | Notify the user, then insert and send `Wake up and read` in the originating app. Keep Shouter enabled. |
+| `//Shouter-NotifyOwner (message)` | Notify the user, then disable Shouter. |
+
+Each separate command has a fresh UUID v4. Repeated observations of the same ID are ignored. Different IDs are handled separately, even if the command text is otherwise identical.
+
+## Current limits
+
+This is an initial implementation. The generic accessibility reader and composer/sender routine have not yet been verified against either ChatGPT interface. Chrome may expose webpage content differently from the native app. The first device test should be the native ChatGPT Android app; Chrome should be tested afterward.
+
+Handled IDs are kept in memory for the service session. No persistent command database is included.
