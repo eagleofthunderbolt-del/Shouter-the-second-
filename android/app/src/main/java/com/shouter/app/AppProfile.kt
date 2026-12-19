@@ -2,13 +2,16 @@ package com.shouter.app
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.content.Context
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
 enum class ActivationResult {
     SENT,
-    FAILED
+    FAILED,
+    PENDING
 }
 
 interface AppProfile {
@@ -65,6 +68,11 @@ abstract class AccessibilityAppProfile(
             ShouterDiagnostics.record(context, "FAILURE", "Accessibility service unavailable after injection; Send was not clicked")
             return ActivationResult.FAILED
         }
+        if (packageName == "com.android.chrome") {
+            scheduleChromeSendRetry(service, context, windowId, attempt = 1)
+            return ActivationResult.PENDING
+        }
+
         val freshRoot = acquireExactWindowRoot(service, windowId)
         if (freshRoot == null) {
             ShouterDiagnostics.record(context, "FAILURE", "Originating app window unavailable after injection; Send was not clicked")
@@ -114,6 +122,36 @@ abstract class AccessibilityAppProfile(
         }
     }
 
+    /**
+     * Retry Chrome Send lookup against fresh roots from the exact originating
+     * window. Delayed retries avoid blocking the accessibility event thread.
+     * Injection is never repeated.
+     */
+    private fun scheduleChromeSendRetry(service: AccessibilityService, context: Context, windowId: Int, attempt: Int) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            val freshRoot = acquireExactWindowRoot(service, windowId)
+            if (freshRoot == null) {
+                if (attempt < CHROME_SEND_MAX_ATTEMPTS) scheduleChromeSendRetry(service, context, windowId, attempt + 1)
+                else ShouterDiagnostics.record(context, "FAILURE", "Chrome Send retry timed out: originating window unavailable")
+                return@postDelayed
+            }
+            try {
+                ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
+                val result = findUniqueChromeSendControlWithDiagnostics(freshRoot)
+                val detail = "attempt=" + attempt + ", labelMatches=" + result.labelMatches + ", visibleLabels=" + result.visibleLabels + ", enabledLabels=" + result.enabledLabels + ", clickableAncestors=" + result.clickableAncestors + ", uniqueCandidates=" + result.uniqueCandidates + ", traversalTruncated=" + result.traversalTruncated
+                ShouterDiagnostics.record(context, "CHROME SEND", detail)
+                val send = result.control
+                if (send != null) {
+                    val clicked = try { send.performAction(AccessibilityNodeInfo.ACTION_CLICK) } finally { send.recycle() }
+                    ShouterDiagnostics.record(context, if (clicked) "ACTION" else "FAILURE", "Chrome explicit Send click " + if (clicked) "accepted by Android UI" else "rejected by Android UI")
+                } else if (attempt < CHROME_SEND_MAX_ATTEMPTS) {
+                    scheduleChromeSendRetry(service, context, windowId, attempt + 1)
+                } else {
+                    ShouterDiagnostics.record(context, "FAILURE", "Chrome Send control not uniquely identified after " + attempt + " refreshed attempts; no control clicked")
+                }
+            } finally { freshRoot.recycle() }
+        }, CHROME_SEND_RETRY_DELAY_MS)
+    }
     /**
      * Reacquire by the exact ID that raised the command. Never select the first
      * window merely because its package matches: apps can expose tiny auxiliary
@@ -420,6 +458,8 @@ abstract class AccessibilityAppProfile(
 
     private companion object {
         const val MAX_NODES = 3000
+        const val CHROME_SEND_MAX_ATTEMPTS = 8
+        const val CHROME_SEND_RETRY_DELAY_MS = 120L
         const val MAX_ANCESTOR_DEPTH = 4
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
     }
