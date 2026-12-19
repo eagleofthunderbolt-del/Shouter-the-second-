@@ -3,10 +3,16 @@ package com.shouter.app
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 
+enum class ActivationResult {
+    SENT,
+    NEEDS_NEW_CHAT,
+    FAILED
+}
+
 interface AppProfile {
     val packageName: String
     fun findCommands(root: AccessibilityNodeInfo): List<ShouterCommand>
-    fun sendActivation(root: AccessibilityNodeInfo): Boolean
+    fun sendActivation(root: AccessibilityNodeInfo): ActivationResult
 }
 
 abstract class AccessibilityAppProfile(
@@ -18,34 +24,67 @@ abstract class AccessibilityAppProfile(
             val text = node.text?.toString() ?: return@walk
             text.lineSequence().mapNotNull(CommandParser::parse).forEach(found::add)
         }
-        return found
+        return found.distinctBy { it.id }
     }
 
-    override fun sendActivation(root: AccessibilityNodeInfo): Boolean {
-        val input = findNode(root) { it.isEditable }
-            ?: return false
+    override fun sendActivation(root: AccessibilityNodeInfo): ActivationResult {
+        if (hasContextFull(root)) {
+            return if (clickNewChat(root)) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
+        }
+
+        val input = findNode(root) { it.isEditable } ?: return ActivationResult.FAILED
         val arguments = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                 "Wake up and read"
             )
         }
-        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) return false
+        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+            return ActivationResult.FAILED
+        }
+
+        // The context-full dialog can appear after text entry. Never press Send
+        // while that dialog is covering the conversation.
+        if (hasContextFull(root)) {
+            return if (clickNewChat(root)) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
+        }
 
         val send = findNode(root) { node ->
-            val label = listOfNotNull(
-                node.text?.toString(),
-                node.contentDescription?.toString(),
-                node.viewIdResourceName
-            ).joinToString(" ").lowercase()
-            node.isClickable && (
-                label.contains("send") ||
-                label.contains("submit")
-            )
-        } ?: return false
+            val label = labelOf(node)
+            node.isClickable && (label.contains("send") || label.contains("submit"))
+        } ?: return ActivationResult.FAILED
 
-        return send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return if (send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            ActivationResult.SENT
+        } else {
+            ActivationResult.FAILED
+        }
     }
+
+    private fun hasContextFull(root: AccessibilityNodeInfo): Boolean {
+        var found = false
+        walk(root) { node ->
+            val label = labelOf(node)
+            if (label.contains("context window full") || label.contains("context is full")) {
+                found = true
+            }
+        }
+        return found
+    }
+
+    private fun clickNewChat(root: AccessibilityNodeInfo): Boolean {
+        val button = findNode(root) { node ->
+            node.isClickable && labelOf(node).contains("new chat")
+        } ?: return false
+        return button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun labelOf(node: AccessibilityNodeInfo): String =
+        listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString(),
+            node.viewIdResourceName
+        ).joinToString(" ").lowercase()
 
     private fun findNode(
         root: AccessibilityNodeInfo,
