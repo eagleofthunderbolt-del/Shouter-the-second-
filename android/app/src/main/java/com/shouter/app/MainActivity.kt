@@ -29,7 +29,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         val title = TextView(this).apply {
             text = "Shouter"
             textSize = 28f
@@ -44,7 +43,7 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 16)
         }
         val enable = Button(this).apply {
-            text = "Open Accessibility Settings"
+            text = "Enable / check Accessibility"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
@@ -84,9 +83,11 @@ class MainActivity : Activity() {
         val androidSeen = prefs.getLong(ShouterState.GPT_ANDROID_SEEN, 0L)
         val webSeen = prefs.getLong(ShouterState.GPT_WEB_SEEN, 0L)
         val lastScan = prefs.getLong(ShouterState.LAST_SCAN, 0L)
+        val lastEventApp = prefs.getString(ShouterState.LAST_EVENT_APP, "None")
         val command = prefs.getString(ShouterState.LAST_COMMAND, "No command detected yet")
+        val commandApp = prefs.getString(ShouterState.LAST_COMMAND_APP, "None")
         val action = prefs.getString(ShouterState.LAST_ACTION, "No action yet")
-        val scans = prefs.getLong(ShouterState.SCAN_COUNT, 0L)
+        val events = prefs.getLong(ShouterState.SCAN_COUNT, 0L)
         val detections = prefs.getLong(ShouterState.COMMAND_COUNT, 0L)
 
         statusView.text = buildString {
@@ -96,11 +97,13 @@ class MainActivity : Activity() {
             append("GPT Web (Chrome): " + seenLabel(webSeen))
         }
         detailView.text = buildString {
-            appendLine("Last screen inspection: " + timeLabel(lastScan))
-            appendLine("Screens inspected: $scans")
+            appendLine("Last accessibility event: " + timeLabel(lastScan))
+            appendLine("Last app observed: $lastEventApp")
+            appendLine("Accessibility events processed: $events")
             appendLine("Commands detected: $detections")
             appendLine()
             appendLine("Last command: $command")
+            appendLine("Command source: $commandApp")
             append("Last action: $action")
         }
     }
@@ -117,8 +120,10 @@ class MainActivity : Activity() {
             .flattenToString().lowercase()
         return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .any { info ->
-                ComponentName(info.resolveInfo.serviceInfo.packageName,
-                    info.resolveInfo.serviceInfo.name).flattenToString().lowercase() == expected
+                ComponentName(
+                    info.resolveInfo.serviceInfo.packageName,
+                    info.resolveInfo.serviceInfo.name
+                ).flattenToString().lowercase() == expected
             }
     }
 }
