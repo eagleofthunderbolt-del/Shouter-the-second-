@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 class ShouterAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val handledIds = mutableSetOf<String>()
+    private val duplicateLoggedIds = mutableSetOf<String>()
     private val pendingIds = mutableSetOf<String>()
     private val notifiedIds = mutableSetOf<String>()
     private val retryScheduled = mutableSetOf<String>()
@@ -62,7 +63,9 @@ class ShouterAccessibilityService : AccessibilityService() {
         }
         profile.findCommands(root).forEach { command ->
             if (command.id in handledIds) {
-                ShouterDiagnostics.record(this, "DUPLICATE", "Previously handled UUID ignored · ${command.id}")
+                if (duplicateLoggedIds.add(command.id)) {
+                    ShouterDiagnostics.record(this, "DUPLICATE", "Previously handled UUID ignored · ${command.id}")
+                }
                 recordAction("Repeated command ignored · ${command.id}")
             } else if (command.id !in pendingIds) {
                 recordDetected(command, packageName)
@@ -101,6 +104,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             CommandType.NOTIFY_OWNER -> {
                 if (notifiedIds.add(command.id)) notifyOwner(command.message.orEmpty())
                 handledIds.add(command.id)
+                ShouterDiagnostics.record(this, "DECISION", "NotifyOwner processed; Shouter is turning off · ${command.id}")
                 recordAction("Owner notified · Shouter turned off")
                 disableSelf()
             }
