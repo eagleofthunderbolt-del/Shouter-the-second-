@@ -63,6 +63,20 @@ object ContextWindowRecovery {
         ShouterDiagnostics.record(service, "CONTEXT", message)
     }
 
+    /** True only when the new conversation shows ChatGPT's continuation banner. */
+    fun isContinuationChat(root: AccessibilityNodeInfo): Boolean {
+        var found = false
+        walk(root) { node ->
+            if (found || !node.isVisibleToUser) return@walk
+            val visibleText = listOfNotNull(
+                node.text?.toString(),
+                node.contentDescription?.toString()
+            ).joinToString(" ").lowercase(Locale.ROOT)
+            if (visibleText.contains("continued from your past chat")) found = true
+        }
+        return found
+    }
+
     private fun findContextLimitMessage(root: AccessibilityNodeInfo): String? {
         var reason: String? = null
         walk(root) { node ->
