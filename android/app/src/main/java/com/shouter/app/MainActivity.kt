@@ -72,18 +72,6 @@ class MainActivity : Activity() {
             text = "Clear diagnostics"
             setOnClickListener { ShouterDiagnostics.clear(this@MainActivity); renderStatus() }
         }
-        val copyDiagnostics = Button(this).apply {
-            text = "Copy diagnostics"
-            setOnClickListener {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Shouter diagnostics", buildDiagnosticsReport()))
-                Toast.makeText(this@MainActivity, "Diagnostics copied. Chat text is excluded.", Toast.LENGTH_LONG).show()
-            }
-        }
-        val clearDiagnostics = Button(this).apply {
-            text = "Clear diagnostics"
-            setOnClickListener { ShouterDiagnostics.clear(this@MainActivity); renderStatus() }
-        }
         val refreshButton = Button(this).apply {
             text = "Refresh status"
             setOnClickListener { renderStatus() }
