@@ -20,8 +20,8 @@ class ShouterAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
 
         profile.findCommands(root).forEach { command ->
-            if (!handledIds.add(command.id)) return@forEach
-            when (command.type) {
+            if (command.id in handledIds) return@forEach
+            val completed = when (command.type) {
                 CommandType.IM_DEACTIVATING -> profile.sendActivation(root)
                 CommandType.NOTIFY_BUT_CONTINUE -> {
                     notifyOwner(command.message.orEmpty())
@@ -30,8 +30,10 @@ class ShouterAccessibilityService : AccessibilityService() {
                 CommandType.NOTIFY_OWNER -> {
                     notifyOwner(command.message.orEmpty())
                     disableSelf()
+                    true
                 }
             }
+            if (completed) handledIds.add(command.id)
         }
     }
 
