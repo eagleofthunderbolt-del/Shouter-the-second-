@@ -16,22 +16,74 @@ class ShouterAccessibilityService : AccessibilityService() {
     private val pendingIds = mutableSetOf<String>()
     private val notifiedIds = mutableSetOf<String>()
     private val retryScheduled = mutableSetOf<String>()
+    private val status by lazy { getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE) }
     private val profiles: Map<String, AppProfile> by lazy {
         listOf(GptAndroidProfile(), GptWebProfile()).associateBy { it.packageName }
     }
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, true).apply()
+        recordAction("Monitoring service connected")
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val now = System.currentTimeMillis()
+        val packageName = event?.packageName?.toString()
+        status.edit()
+            .putLong(ShouterState.LAST_SCAN, now)
+            .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
+            .apply()
+        when (packageName) {
+            "com.openai.chatgpt" -> status.edit().putLong(ShouterState.GPT_ANDROID_SEEN, now).apply()
+            "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
+        }
         windows.orEmpty().forEach(::inspectWindow)
+    }
+
+    override fun onDestroy() {
+        status.edit().putBoolean(ShouterState.SERVICE_RUNNING, false).apply()
+        recordAction("Monitoring service stopped")
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     private fun inspectWindow(window: AccessibilityWindowInfo) {
         val root = window.root ?: return
-        val profile = profiles[root.packageName?.toString()] ?: return
+        val packageName = root.packageName?.toString() ?: return
+        val profile = profiles[packageName] ?: return
+        val now = System.currentTimeMillis()
+        when (packageName) {
+            "com.openai.chatgpt" -> status.edit().putLong(ShouterState.GPT_ANDROID_SEEN, now).apply()
+            "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
+        }
         profile.findCommands(root).forEach { command ->
-            if (command.id !in handledIds && command.id !in pendingIds) {
+            if (command.id in handledIds) {
+                recordAction("Repeated command ignored · ${command.id}")
+            } else if (command.id !in pendingIds) {
+                recordDetected(command, packageName)
                 processCommand(command, profile, window.id)
             }
         }
+    }
+
+    private fun recordDetected(command: ShouterCommand, packageName: String) {
+        val label = when (command.type) {
+            CommandType.IM_DEACTIVATING -> "ImDeactivating"
+            CommandType.NOTIFY_BUT_CONTINUE -> "NotifyButContinue"
+            CommandType.NOTIFY_OWNER -> "NotifyOwner"
+        }
+        status.edit()
+            .putString(ShouterState.LAST_COMMAND, "$label · UUID recorded")
+            .putString(ShouterState.LAST_COMMAND_ID, command.id)
+            .putString(ShouterState.LAST_COMMAND_APP, packageName)
+            .putLong(ShouterState.COMMAND_COUNT, status.getLong(ShouterState.COMMAND_COUNT, 0L) + 1L)
+            .apply()
+        recordAction("Command detected in $packageName")
+    }
+
+    private fun recordAction(message: String) {
+        status.edit().putString(ShouterState.LAST_ACTION, message).apply()
     }
 
     private fun processCommand(command: ShouterCommand, profile: AppProfile, windowId: Int) {
@@ -44,6 +96,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             CommandType.NOTIFY_OWNER -> {
                 if (notifiedIds.add(command.id)) notifyOwner(command.message.orEmpty())
                 handledIds.add(command.id)
+                recordAction("Owner notified · Shouter turned off")
                 disableSelf()
             }
         }
@@ -59,26 +112,33 @@ class ShouterAccessibilityService : AccessibilityService() {
         val root = findTargetWindow(windowId, profile.packageName)
         if (root == null) {
             pendingIds.remove(command.id)
+            recordAction("Command found, but target window was unavailable")
             return
         }
 
         when (profile.sendActivation(root)) {
-            ActivationResult.SENT -> handler.postDelayed({
-                val freshRoot = findTargetWindow(windowId, profile.packageName)
-                if (freshRoot != null && profile.recoverContextFull(freshRoot)) {
-                    scheduleRecovery(command, profile, windowId, isRecoveryAttempt)
-                } else {
-                    handledIds.add(command.id)
-                    pendingIds.remove(command.id)
-                }
-            }, SEND_VERIFY_WAIT_MS)
-
+            ActivationResult.SENT -> {
+                recordAction("Activation text sent · awaiting UI update")
+                handler.postDelayed({
+                    val freshRoot = findTargetWindow(windowId, profile.packageName)
+                    if (freshRoot != null && profile.recoverContextFull(freshRoot)) {
+                        scheduleRecovery(command, profile, windowId, isRecoveryAttempt)
+                    } else {
+                        handledIds.add(command.id)
+                        pendingIds.remove(command.id)
+                        recordAction("Activation action completed · ${command.id}")
+                    }
+                }, SEND_VERIFY_WAIT_MS)
+            }
             ActivationResult.NEEDS_NEW_CHAT -> {
                 pendingIds.remove(command.id)
+                recordAction("Context full · opened a new chat")
                 scheduleRecovery(command, profile, windowId, isRecoveryAttempt)
             }
-
-            ActivationResult.FAILED -> pendingIds.remove(command.id)
+            ActivationResult.FAILED -> {
+                pendingIds.remove(command.id)
+                recordAction("Command detected, but activation could not be sent")
+            }
         }
     }
 
@@ -90,6 +150,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     ) {
         if (isRecoveryAttempt || !retryScheduled.add(command.id)) {
             pendingIds.remove(command.id)
+            recordAction("New-chat recovery did not complete")
             return
         }
         handler.postDelayed({
@@ -124,6 +185,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             .setAutoCancel(true)
             .build()
         manager.notify(message.hashCode(), notification)
+        recordAction("Owner notification posted")
     }
 
     override fun onInterrupt() = Unit
