@@ -74,6 +74,11 @@ abstract class AccessibilityAppProfile(
         return try {
             ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
             val send = findUniqueSendControl(freshRoot)
+                ?: if (packageName == "com.openai.chatgpt") {
+                    findChatGptAndroidSendControl(freshRoot)
+                } else {
+                    null
+                }
             if (send == null) {
                 ShouterDiagnostics.record(
                     context,
@@ -179,6 +184,82 @@ abstract class AccessibilityAppProfile(
             return null
         }
         return candidates.values.single()
+    }
+
+    /**
+     * ChatGPT Android currently exposes its composer actions as unlabeled
+     * clickable containers. The device inspection and screenshot establish
+     * this layout: a microphone control followed immediately by Send, both
+     * aligned with the editable composer. Restrict this fallback to that
+     * composer row and require exactly two right-side action controls. The
+     * rightmost of those two is the visible Send arrow; the microphone is
+     * never selected. Chrome continues to use explicit labels only.
+     */
+    private fun findChatGptAndroidSendControl(
+        root: AccessibilityNodeInfo
+    ): AccessibilityNodeInfo? {
+        val input = findNode(root) {
+            it.isEditable && it.isEnabled && it.isVisibleToUser
+        } ?: return null
+
+        val inputBounds = android.graphics.Rect()
+        input.getBoundsInScreen(inputBounds)
+        input.recycle()
+        if (inputBounds.isEmpty || inputBounds.width() <= 0 || inputBounds.height() <= 0) {
+            return null
+        }
+
+        val minLeft = inputBounds.left + (inputBounds.width() * 0.70f).toInt()
+        val minSize = (inputBounds.height() * 0.65f).toInt()
+        val maxSize = (inputBounds.height() * 1.35f).toInt()
+        val candidates = linkedMapOf<String, AccessibilityNodeInfo>()
+        var visited = 0
+
+        fun visit(node: AccessibilityNodeInfo) {
+            if (++visited > MAX_NODES) return
+            try {
+                if (node.isVisibleToUser && node.isEnabled && node.isClickable) {
+                    val bounds = android.graphics.Rect()
+                    node.getBoundsInScreen(bounds)
+                    val alignedVertically =
+                        bounds.top >= inputBounds.top - inputBounds.height() / 4 &&
+                        bounds.bottom <= inputBounds.bottom + inputBounds.height() / 4
+                    val buttonSized =
+                        bounds.width() in minSize..maxSize &&
+                        bounds.height() in minSize..maxSize
+                    if (alignedVertically && buttonSized &&
+                        bounds.left >= minLeft && bounds.right <= inputBounds.right + inputBounds.height() / 4
+                    ) {
+                        val key = sendNodeIdentity(node)
+                        if (!candidates.containsKey(key)) {
+                            candidates[key] = AccessibilityNodeInfo.obtain(node)
+                        }
+                    }
+                }
+                for (index in 0 until node.childCount) {
+                    if (visited >= MAX_NODES) break
+                    val child = try { node.getChild(index) } catch (_: RuntimeException) { null } ?: continue
+                    try { visit(child) } finally { child.recycle() }
+                }
+            } catch (_: RuntimeException) {
+                // Ignore stale nodes while the composer redraws.
+            }
+        }
+
+        visit(root)
+        if (visited > MAX_NODES || candidates.size != 2) {
+            candidates.values.forEach { it.recycle() }
+            return null
+        }
+
+        val ordered = candidates.values.sortedBy { node ->
+            val bounds = android.graphics.Rect()
+            node.getBoundsInScreen(bounds)
+            bounds.right
+        }
+        val send = AccessibilityNodeInfo.obtain(ordered.last())
+        ordered.forEach { it.recycle() }
+        return send
     }
 
     private fun isExplicitSendLabel(node: AccessibilityNodeInfo): Boolean {
