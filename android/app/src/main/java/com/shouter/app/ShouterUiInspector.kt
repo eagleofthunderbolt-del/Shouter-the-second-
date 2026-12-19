@@ -7,12 +7,22 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Captures UI control metadata without reading node.text or storing arbitrary descriptions.
+ * Reports are kept separately per accessibility window, then combined for the existing Copy UI Inspection button.
  */
 object ShouterUiInspector {
     private const val MAX_VISITED = 2500
     private const val MAX_ROWS = 120
+    private const val MAX_WINDOWS = 8
     private const val MIN_CAPTURE_INTERVAL_MS = 500L
+    private const val WINDOW_REPORT_MAX_AGE_MS = 10_000L
+
+    private data class WindowReport(
+        val capturedAtElapsed: Long,
+        val content: String
+    )
+
     private val lastCaptureAt = mutableMapOf<String, Long>()
+    private val windowReports = mutableMapOf<String, LinkedHashMap<Int, WindowReport>>()
 
     private val safeControlDescriptions = setOf(
         "send", "send message", "stop", "voice", "microphone", "attach",
@@ -22,19 +32,28 @@ object ShouterUiInspector {
     )
 
     @Synchronized
-    fun capture(context: Context, root: AccessibilityNodeInfo, packageName: String, windowId: Int, force: Boolean = false) {
+    fun capture(
+        context: Context,
+        root: AccessibilityNodeInfo,
+        packageName: String,
+        windowId: Int,
+        force: Boolean = false
+    ) {
         val now = SystemClock.elapsedRealtime()
-        val previousCapture = lastCaptureAt[packageName] ?: 0L
+        val captureKey = "$packageName:$windowId"
+        val previousCapture = lastCaptureAt[captureKey] ?: 0L
         if (!force && now - previousCapture < MIN_CAPTURE_INTERVAL_MS) return
-        lastCaptureAt[packageName] = now
+        lastCaptureAt[captureKey] = now
 
         val rows = mutableListOf<String>()
         var visited = 0
+        var editableFound = false
 
         fun visit(node: AccessibilityNodeInfo, path: String, parentClass: String) {
             if (visited >= MAX_VISITED || rows.size >= MAX_ROWS) return
             visited++
             val className = node.className?.toString().orEmpty()
+            if (node.isEditable) editableFound = true
             val isControl = node.isClickable || node.isLongClickable || node.isFocusable ||
                 node.isEditable || className.endsWith("Button") ||
                 className.endsWith("EditText") || className.contains("ImageButton")
@@ -65,24 +84,45 @@ object ShouterUiInspector {
         }
 
         visit(root, "", "")
-        val prefs = context.getSharedPreferences(ShouterState.PREFS, Context.MODE_PRIVATE)
-        val key = ShouterState.UI_INSPECTION_PREFIX + packageName
-        val report = buildString {
-            appendLine("APP: $packageName")
+        val rootBounds = Rect()
+        root.getBoundsInScreen(rootBounds)
+        val windowReport = buildString {
             appendLine("WINDOW_ID: $windowId")
             appendLine("CAPTURED_AT: ${System.currentTimeMillis()}")
+            appendLine("ROOT_CLASS: ${root.className?.toString().orEmpty()}")
+            appendLine("ROOT_CHILDREN: ${root.childCount}")
+            appendLine("ROOT_BOUNDS: ${rootBounds.flattenToString()}")
             appendLine("VISITED_NODES: $visited")
+            appendLine("EDITABLE_NODE_FOUND: $editableFound")
             appendLine("CONTROL_ROWS: ${rows.size}")
-            appendLine("NOTE: Node text and arbitrary descriptions are excluded. Only allowlisted control labels are shown.")
             rows.forEach(::appendLine)
             if (visited >= MAX_VISITED) appendLine("[Traversal limit reached]")
             if (rows.size >= MAX_ROWS) appendLine("[Control row limit reached]")
         }
 
-        val previous = prefs.getString(key, null)
-        if (previous == null || previous.substringAfter("CAPTURED_AT: ", "").substringAfter('\n', "") !=
-            report.substringAfter("CAPTURED_AT: ", "").substringAfter('\n', "")) {
-            prefs.edit().putString(key, report).apply()
+        val reports = windowReports.getOrPut(packageName) { linkedMapOf() }
+        reports.entries.removeAll { now - it.value.capturedAtElapsed > WINDOW_REPORT_MAX_AGE_MS }
+        reports[windowId] = WindowReport(now, windowReport)
+        while (reports.size > MAX_WINDOWS) {
+            val oldest = reports.minByOrNull { it.value.capturedAtElapsed }?.key ?: break
+            reports.remove(oldest)
         }
+
+        val combinedReport = buildString {
+            appendLine("APP: $packageName")
+            appendLine("WINDOWS_CAPTURED: ${reports.size}")
+            appendLine("NOTE: Node text and arbitrary descriptions are excluded. Only allowlisted control labels are shown.")
+            reports.values
+                .sortedBy { it.content.substringAfter("WINDOW_ID: ").substringBefore('\n').toIntOrNull() ?: Int.MAX_VALUE }
+                .forEach { report ->
+                    appendLine()
+                    append(report.content)
+                }
+        }
+
+        val prefs = context.getSharedPreferences(ShouterState.PREFS, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(ShouterState.UI_INSPECTION_PREFIX + packageName, combinedReport)
+            .apply()
     }
 }
