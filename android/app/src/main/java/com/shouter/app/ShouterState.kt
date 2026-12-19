@@ -5,6 +5,7 @@ object ShouterState {
     const val SERVICE_RUNNING = "service_running"
     const val LAST_SCAN = "last_scan"
     const val SCAN_COUNT = "scan_count"
+    const val LAST_EVENT_APP = "last_event_app"
     const val GPT_ANDROID_SEEN = "gpt_android_seen"
     const val GPT_WEB_SEEN = "gpt_web_seen"
     const val LAST_COMMAND = "last_command"
