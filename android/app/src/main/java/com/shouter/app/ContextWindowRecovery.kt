@@ -54,14 +54,14 @@ object ContextWindowRecovery {
     private fun findNewChatControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val matches = linkedMapOf<String, AccessibilityNodeInfo>()
         walk(root) { node ->
-            val label = listOfNotNull(
+            val labels = listOfNotNull(
                 node.text?.toString(),
                 node.contentDescription?.toString(),
                 node.viewIdResourceName
-            ).joinToString(" ").trim().lowercase()
-            if (label == "new chat" || label == "new conversation" ||
-                label.endsWith("/new_chat") || label.endsWith(":id/new_chat")
-            ) {
+            ).map { it.trim().lowercase() }
+            if (labels.any { it == "new chat" || it == "new conversation" ||
+                it.endsWith("/new_chat") || it.endsWith(":id/new_chat")
+            }) {
                 var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
                 var depth = 0
                 while (current != null && depth <= 4) {
