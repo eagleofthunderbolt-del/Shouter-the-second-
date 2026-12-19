@@ -13,4 +13,5 @@ object ShouterState {
     const val LAST_COMMAND_APP = "last_command_app"
     const val COMMAND_COUNT = "command_count"
     const val LAST_ACTION = "last_action"
+    const val UI_INSPECTION_PREFIX = "ui_inspection_"
 }
