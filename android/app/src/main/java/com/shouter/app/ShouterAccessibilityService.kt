@@ -33,6 +33,7 @@ class ShouterAccessibilityService : AccessibilityService() {
         status.edit()
             .putLong(ShouterState.LAST_SCAN, now)
             .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
+            .putString(ShouterState.LAST_EVENT_APP, packageName ?: "Unknown")
             .apply()
         when (packageName) {
             "com.openai.chatgpt" -> status.edit().putLong(ShouterState.GPT_ANDROID_SEEN, now).apply()
