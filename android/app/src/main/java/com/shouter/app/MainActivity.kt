@@ -14,7 +14,8 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView\nimport android.widget.Switch
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.text.DateFormat
@@ -194,7 +195,7 @@ class MainActivity : Activity() {
             appendLine("Accessibility permission: " + if (enabled) "ENABLED" else "DISABLED")
             appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")
             appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")
-            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")\n            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")\n            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
+            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
             appendLine("GPT Android: " + seenLabel(androidSeen))
             append("GPT Web (Chrome): " + seenLabel(webSeen))
         }
