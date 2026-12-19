@@ -3,10 +3,7 @@ package com.shouter.app
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityNodeInfo
 
-/**
- * When ChatGPT shows its own context-limit message, click its visible New Chat control.
- * No Shouter command is involved.
- */
+/** Clicks ChatGPT's visible New Chat control when its context-limit message appears. */
 object ContextWindowRecovery {
     private val handledWindows = mutableSetOf<String>()
 
@@ -16,13 +13,10 @@ object ContextWindowRecovery {
         packageName: String,
         windowId: Int
     ): Boolean {
-        if (packageName != "com.openai.chatgpt" && packageName != "com.android.chrome") {
-            return false
-        }
+        if (packageName != "com.openai.chatgpt" && packageName != "com.android.chrome") return false
 
         val key = "$packageName:$windowId"
-        val contextIsFull = containsContextLimitMessage(root)
-        if (!contextIsFull) {
+        if (!containsContextLimitMessage(root)) {
             handledWindows.remove(key)
             return false
         }
@@ -49,10 +43,12 @@ object ContextWindowRecovery {
             "maximum length for this conversation",
             "context window is full"
         )
-        return walk(root) { node ->
+        var found = false
+        walk(root) { node ->
             val text = node.text?.toString()?.lowercase().orEmpty()
-            phrases.any(text::contains)
+            if (phrases.any(text::contains)) found = true
         }
+        return found
     }
 
     private fun findNewChatControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -60,26 +56,29 @@ object ContextWindowRecovery {
         walk(root) { node ->
             val label = listOfNotNull(
                 node.text?.toString(),
-                node.contentDescription?.toString()
+                node.contentDescription?.toString(),
+                node.viewIdResourceName
             ).joinToString(" ").trim().lowercase()
-            if (label == "new chat" || label == "new conversation") {
+            if (label == "new chat" || label == "new conversation" ||
+                label.endsWith("/new_chat") || label.endsWith(":id/new_chat")
+            ) {
                 var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
-                repeat(5) {
-                    if (current == null) return@repeat
-                    if (current!!.isVisibleToUser && current!!.isEnabled && current!!.isClickable) {
+                var depth = 0
+                while (current != null && depth <= 4) {
+                    if (current.isVisibleToUser && current.isEnabled && current.isClickable) {
                         val bounds = android.graphics.Rect()
-                        current!!.getBoundsInScreen(bounds)
-                        val key = "$label:${bounds.flattenToString()}"
-                        if (!matches.containsKey(key)) {
-                            matches[key] = AccessibilityNodeInfo.obtain(current!!)
-                        }
-                        current!!.recycle()
+                        current.getBoundsInScreen(bounds)
+                        val key = bounds.flattenToString()
+                        if (!matches.containsKey(key)) matches[key] =
+                            AccessibilityNodeInfo.obtain(current)
+                        current.recycle()
                         current = null
                     } else {
-                        val parent = try { current!!.parent } catch (_: RuntimeException) { null }
-                        current!!.recycle()
+                        val parent = try { current.parent } catch (_: RuntimeException) { null }
+                        current.recycle()
                         current = parent
                     }
+                    depth++
                 }
                 current?.recycle()
             }
@@ -91,16 +90,11 @@ object ContextWindowRecovery {
         return matches.values.single()
     }
 
-    private fun walk(
-        root: AccessibilityNodeInfo,
-        visit: (AccessibilityNodeInfo) -> Boolean
-    ): Boolean {
-        if (visit(root)) return true
+    private fun walk(root: AccessibilityNodeInfo, visit: (AccessibilityNodeInfo) -> Unit) {
+        visit(root)
         for (index in 0 until root.childCount) {
             val child = try { root.getChild(index) } catch (_: RuntimeException) { null } ?: continue
-            val found = try { walk(child, visit) } finally { child.recycle() }
-            if (found) return true
+            try { walk(child, visit) } finally { child.recycle() }
         }
-        return false
     }
 }
