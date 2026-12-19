@@ -125,7 +125,7 @@ abstract class AccessibilityAppProfile(
             }
             try {
                 ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
-                val send = findUniqueSendControl(freshRoot, ::hasChromeSendLabel)
+                val send = findUniqueSendControl(freshRoot, ::hasChromeSendLabel, requireVisible = false)
                 if (send == null) {
                     ShouterDiagnostics.record(context, "FAILURE", "Chrome Send control not uniquely identified after one refresh; no control clicked")
                 } else {
@@ -180,7 +180,8 @@ abstract class AccessibilityAppProfile(
 
     private fun findUniqueSendControl(
         root: AccessibilityNodeInfo,
-        matchesSendLabel: (AccessibilityNodeInfo) -> Boolean
+        matchesSendLabel: (AccessibilityNodeInfo) -> Boolean,
+        requireVisible: Boolean = true
     ): AccessibilityNodeInfo? {
         val candidates = linkedMapOf<String, AccessibilityNodeInfo>()
         var visited = 0
@@ -188,11 +189,11 @@ abstract class AccessibilityAppProfile(
         fun visit(node: AccessibilityNodeInfo) {
             if (++visited > MAX_NODES) return
             try {
-                if (node.isVisibleToUser && node.isEnabled && matchesSendLabel(node)) {
+                if ((!requireVisible || node.isVisibleToUser) && node.isEnabled && matchesSendLabel(node)) {
                     var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
                     var depth = 0
                     while (current != null && depth <= MAX_ANCESTOR_DEPTH) {
-                        if (current.isVisibleToUser && current.isEnabled && current.isClickable) {
+                        if ((!requireVisible || current.isVisibleToUser) && current.isEnabled && current.isClickable) {
                             val key = sendNodeIdentity(current)
                             if (!candidates.containsKey(key)) {
                                 candidates[key] = AccessibilityNodeInfo.obtain(current)
