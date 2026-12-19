@@ -48,7 +48,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
             .putString(ShouterState.LAST_EVENT_APP, packageName ?: "Unknown")
             .apply()
-        if (!isShouterEnabled()) return\n        if (!isShouterEnabled()) return
+        if (!isShouterEnabled()) return
         windows.orEmpty().forEach(::inspectWindow)
     }
 
@@ -61,7 +61,10 @@ class ShouterAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun isShouterEnabled(): Boolean =\n        status.getBoolean(ShouterState.SHOUTER_ENABLED, true)\n\n    private fun isShouterEnabled(): Boolean =
+    private fun isShouterEnabled(): Boolean =
+        status.getBoolean(ShouterState.SHOUTER_ENABLED, true)
+
+    private fun isShouterEnabled(): Boolean =
         status.getBoolean(ShouterState.SHOUTER_ENABLED, true)
 
     private fun inspectWindow(window: AccessibilityWindowInfo) {
