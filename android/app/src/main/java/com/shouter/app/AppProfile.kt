@@ -13,6 +13,7 @@ interface AppProfile {
     val packageName: String
     fun findCommands(root: AccessibilityNodeInfo): List<ShouterCommand>
     fun sendActivation(root: AccessibilityNodeInfo): ActivationResult
+    fun recoverContextFull(root: AccessibilityNodeInfo): Boolean
 }
 
 abstract class AccessibilityAppProfile(
@@ -60,6 +61,9 @@ abstract class AccessibilityAppProfile(
             ActivationResult.FAILED
         }
     }
+
+    override fun recoverContextFull(root: AccessibilityNodeInfo): Boolean =
+        hasContextFull(root) && clickNewChat(root)
 
     private fun hasContextFull(root: AccessibilityNodeInfo): Boolean {
         var found = false
