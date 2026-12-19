@@ -49,7 +49,8 @@ abstract class AccessibilityAppProfile(
 
         val send = findNode(root) { node ->
             val label = labelOf(node)
-            node.isClickable && (label.contains("send") || label.contains("submit"))
+            node.isClickable && node.isEnabled &&
+                (label.contains("send") || label.contains("submit"))
         }
         if (send == null) {
             ShouterDiagnostics.record(context, "FAILURE", "Send control not found: no clickable node labelled send or submit")
@@ -73,7 +74,7 @@ abstract class AccessibilityAppProfile(
             node.viewIdResourceName
         ).joinToString(" ").lowercase()
 
-    private fun findNode(
+    protected fun findNode(
         root: AccessibilityNodeInfo,
         predicate: (AccessibilityNodeInfo) -> Boolean
     ): AccessibilityNodeInfo? {
@@ -118,42 +119,39 @@ class GptAndroidProfile : AccessibilityAppProfile("com.openai.chatgpt") {
         }
         ShouterDiagnostics.record(context, "ACTION", "Activation text inserted into composer")
 
-        // Reacquire the app window after injection. Compose can replace the Send
-        // control when the composer changes from empty to non-empty.
+        // Refresh the accessibility tree because ChatGPT swaps the microphone
+        // for Send after text enters the composer.
         val service = context as? android.accessibilityservice.AccessibilityService
         val targetWindow = service?.windows.orEmpty().firstOrNull {
             it.root?.packageName?.toString() == packageName
         }
-        val freshRoot = targetWindow?.root ?: root
+        val freshRoot = targetWindow?.root
+        if (freshRoot == null) {
+            ShouterDiagnostics.record(context, "FAILURE", "ChatGPT Android window unavailable after injection; Send was not clicked")
+            return ActivationResult.FAILED
+        }
         ShouterUiInspector.capture(
             context,
             freshRoot,
             packageName,
-            targetWindow?.id ?: -1,
+            targetWindow.id,
             force = true
         )
 
-        val freshInput = findNode(freshRoot) { it.isEditable } ?: input
-        val semanticSend = findNode(freshRoot) { node ->
+        val freshSend = findNode(freshRoot) { node ->
             node.isClickable && node.isEnabled && sendLabel(node)
         }
-        val send = semanticSend ?: findGeometricSend(freshInput)
-        if (send == null) {
+        if (freshSend == null) {
             ShouterDiagnostics.record(
                 context,
                 "FAILURE",
-                "Send control not found after injection: no labelled or composer-aligned clickable control"
+                "ChatGPT Android Send control not positively identified after injection; no control clicked"
             )
             return ActivationResult.FAILED
         }
 
-        ShouterDiagnostics.record(
-            context,
-            "INSPECTION",
-            if (semanticSend != null) "ChatGPT Android Send control found by accessibility label"
-            else "ChatGPT Android Send control found beside composer after injection"
-        )
-        val clicked = send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        ShouterDiagnostics.record(context, "INSPECTION", "ChatGPT Android Send control identified by accessibility label")
+        val clicked = freshSend.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         ShouterDiagnostics.record(
             context,
             if (clicked) "ACTION" else "FAILURE",
@@ -164,62 +162,11 @@ class GptAndroidProfile : AccessibilityAppProfile("com.openai.chatgpt") {
 
     private fun sendLabel(node: AccessibilityNodeInfo): Boolean {
         val labels = listOfNotNull(
+            node.text?.toString(),
             node.contentDescription?.toString(),
-            node.viewIdResourceName,
-            node.className?.toString()
+            node.viewIdResourceName
         ).joinToString(" ").lowercase()
         return labels.contains("send") || labels.contains("submit")
-    }
-
-    private fun findGeometricSend(input: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        val inputBounds = android.graphics.Rect().also(input::getBoundsInScreen)
-        if (inputBounds.isEmpty) return null
-
-        var ancestor = input.parent
-        var levels = 0
-        while (ancestor != null && levels < 6) {
-            val parentBounds = android.graphics.Rect().also(ancestor::getBoundsInScreen)
-            val candidates = mutableListOf<Pair<AccessibilityNodeInfo, Int>>()
-
-            fun collect(node: AccessibilityNodeInfo) {
-                if (node.isClickable && node.isEnabled && !node.isEditable) {
-                    val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
-                    val verticalOverlap = (minOf(bounds.bottom, inputBounds.bottom) -
-                        maxOf(bounds.top, inputBounds.top)).coerceAtLeast(0)
-                    val minimumHeight = minOf(bounds.height(), inputBounds.height()).coerceAtLeast(1)
-                    val isToRight = bounds.centerX() > inputBounds.centerX()
-                    val aligned = verticalOverlap.toFloat() / minimumHeight >= 0.45f
-                    val insideParent = parentBounds.isEmpty || parentBounds.contains(bounds.centerX(), bounds.centerY())
-                    if (isToRight && aligned && insideParent && !bounds.isEmpty) {
-                        candidates += node to (bounds.width() * bounds.height())
-                    }
-                }
-                for (index in 0 until node.childCount) {
-                    node.getChild(index)?.let(::collect)
-                }
-            }
-
-            collect(ancestor)
-            if (candidates.isNotEmpty()) {
-                return candidates.minByOrNull { it.second }?.first
-            }
-            ancestor = ancestor.parent
-            levels++
-        }
-        return null
-    }
-
-    private fun findNode(
-        root: AccessibilityNodeInfo,
-        predicate: (AccessibilityNodeInfo) -> Boolean
-    ): AccessibilityNodeInfo? {
-        if (predicate(root)) return root
-        for (index in 0 until root.childCount) {
-            val child = root.getChild(index) ?: continue
-            val match = findNode(child, predicate)
-            if (match != null) return match
-        }
-        return null
     }
 }
 
