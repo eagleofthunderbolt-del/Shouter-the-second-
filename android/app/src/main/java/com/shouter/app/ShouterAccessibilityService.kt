@@ -103,39 +103,30 @@ class ShouterAccessibilityService : AccessibilityService() {
         }, 3_000L)
     }
 
-    /**
-     * The required three-second wait happens first. If Android has not exposed
-     * the new conversation window yet, briefly wait for that window instead
-     * of abandoning recovery on the first lookup.
-     */
+    /** Wait for ChatGPT's continuation banner before sending anything. */
     private fun attemptContextRecovery(profile: AppProfile, windowId: Int, retry: Int) {
         if (activeInstance !== this || !isShouterEnabled()) return
         val root = findTargetWindow(windowId, profile.packageName)
         if (root == null) {
-            if (retry < 20) {
-                Handler(Looper.getMainLooper()).postDelayed({
-                    attemptContextRecovery(profile, windowId, retry + 1)
-                }, 250L)
-            } else {
-                ShouterDiagnostics.record(
-                    this,
-                    "FAILURE",
-                    "New Chat opened, but target window remained unavailable after 8-second total wait"
-                )
-                recordAction("Context recovery failed: new chat window unavailable")
-            }
+            retryContextRecovery(profile, windowId, retry, "New Chat window not available yet")
+            return
+        }
+
+        if (!ContextWindowRecovery.isContinuationChat(root)) {
+            root.recycle()
+            retryContextRecovery(profile, windowId, retry, "Waiting for 'Continued from your past chat' banner")
             return
         }
 
         try {
-            ShouterDiagnostics.record(this, "ACTION", "New Chat window found; retrying activation after recovery wait")
+            ShouterDiagnostics.record(this, "CONTEXT", "Continuation banner confirmed; retrying activation")
             when (profile.sendActivation(root, this, windowId)) {
                 ActivationResult.SENT -> {
                     ShouterDiagnostics.record(this, "ACTION", "Recovery Send click accepted by Android UI")
                     recordAction("Context recovery Send click accepted")
                 }
                 ActivationResult.FAILED -> {
-                    ShouterDiagnostics.record(this, "FAILURE", "Activation retry failed in new chat")
+                    ShouterDiagnostics.record(this, "FAILURE", "Activation retry failed after continuation banner")
                     recordAction("Context recovery failed during retry")
                 }
                 ActivationResult.PENDING -> {
@@ -145,6 +136,23 @@ class ShouterAccessibilityService : AccessibilityService() {
             }
         } finally {
             root.recycle()
+        }
+    }
+
+    private fun retryContextRecovery(
+        profile: AppProfile,
+        windowId: Int,
+        retry: Int,
+        reason: String
+    ) {
+        if (retry < 20) {
+            if (retry == 0) ShouterDiagnostics.record(this, "CONTEXT", reason)
+            Handler(Looper.getMainLooper()).postDelayed({
+                attemptContextRecovery(profile, windowId, retry + 1)
+            }, 250L)
+        } else {
+            ShouterDiagnostics.record(this, "FAILURE", "Continuation banner was not found; activation was not sent")
+            recordAction("Context recovery stopped: new chat not confirmed")
         }
     }
 
