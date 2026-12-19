@@ -120,6 +120,8 @@ class MainActivity : Activity() {
             addView(title)
             addView(statusView)
             addView(detailView)
+            addView(shouterSwitch)
+            addView(autoScrollSwitch)
             addView(enable)
             addView(testPrompt)
             addView(copyDiagnostics)
@@ -190,7 +192,9 @@ class MainActivity : Activity() {
 
         statusView.text = buildString {
             appendLine("Accessibility permission: " + if (enabled) "ENABLED" else "DISABLED")
-            appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")\n            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")\n            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
+            appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")
+            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")
+            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")\n            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")\n            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
             appendLine("GPT Android: " + seenLabel(androidSeen))
             append("GPT Web (Chrome): " + seenLabel(webSeen))
         }
