@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -68,6 +70,11 @@ class ShouterAccessibilityService : AccessibilityService() {
             "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
         }
         ShouterUiInspector.capture(this, root, packageName, window.id)
+        if (ContextWindowRecovery.checkAndOpenNewChat(this, root, packageName, window.id) {
+                scheduleContextRecovery(profile, window.id)
+            }) {
+            return
+        }
 
         profile.findCommands(root).forEach { command ->
             if (command.id in handledIds) {
@@ -79,6 +86,64 @@ class ShouterAccessibilityService : AccessibilityService() {
                 processCommand(command, profile, window.id)
             }
         }
+    }
+
+    /**
+     * After GPT rejects the activation because the conversation is full,
+     * open a new chat, wait three seconds, then repeat the same activation.
+     * The normal command and Send path remains unchanged.
+     */
+    private fun scheduleContextRecovery(profile: AppProfile, windowId: Int) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (activeInstance !== this) return@postDelayed
+
+            val root = findTargetWindow(windowId, profile.packageName)
+            if (root == null) {
+                ShouterDiagnostics.record(
+                    this,
+                    "FAILURE",
+                    "New Chat opened, but target window was unavailable after 3-second wait"
+                )
+                recordAction("Context recovery failed: new chat window unavailable")
+                return@postDelayed
+            }
+
+            try {
+                ShouterDiagnostics.record(
+                    this,
+                    "ACTION",
+                    "Three-second wait complete; retrying activation in new chat"
+                )
+                when (profile.sendActivation(root, this, windowId)) {
+                    ActivationResult.SENT -> {
+                        ShouterDiagnostics.record(
+                            this,
+                            "ACTION",
+                            "Recovery Send click accepted by Android UI"
+                        )
+                        recordAction("Context recovery Send click accepted")
+                    }
+                    ActivationResult.FAILED -> {
+                        ShouterDiagnostics.record(
+                            this,
+                            "FAILURE",
+                            "Activation retry failed in new chat"
+                        )
+                        recordAction("Context recovery failed during retry")
+                    }
+                    ActivationResult.PENDING -> {
+                        ShouterDiagnostics.record(
+                            this,
+                            "ACTION",
+                            "Recovery activation inserted; Chrome Send check scheduled"
+                        )
+                        recordAction("Context recovery waiting for Chrome Send check")
+                    }
+                }
+            } finally {
+                root.recycle()
+            }
+        }, 3_000L)
     }
 
     private fun recordDetected(command: ShouterCommand, packageName: String) {
