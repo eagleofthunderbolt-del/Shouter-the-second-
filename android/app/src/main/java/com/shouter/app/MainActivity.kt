@@ -68,6 +68,15 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Diagnostics copied. Chat text is excluded.", Toast.LENGTH_LONG).show()
             }
         }
+        val copyUiInspection = Button(this).apply {
+            text = "Copy UI inspection"
+            setOnClickListener {
+                val report = buildUiInspectionReport()
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Shouter UI inspection", report))
+                Toast.makeText(this@MainActivity, "UI inspection copied. Conversation text is excluded.", Toast.LENGTH_LONG).show()
+            }
+        }
         val clearDiagnostics = Button(this).apply {
             text = "Clear diagnostics"
             setOnClickListener { ShouterDiagnostics.clear(this@MainActivity); renderStatus() }
@@ -85,6 +94,7 @@ class MainActivity : Activity() {
             addView(enable)
             addView(testPrompt)
             addView(copyDiagnostics)
+            addView(copyUiInspection)
             addView(clearDiagnostics)
             addView(refreshButton)
             addView(TextView(this@MainActivity).apply { text = "Recent diagnostics"; textSize = 18f; setPadding(0, 20, 0, 8) })
@@ -112,6 +122,26 @@ class MainActivity : Activity() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Shouter monitoring test", prompt))
         Toast.makeText(this, "Test prompt copied. Paste it into GPT Android or GPT Web.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun buildUiInspectionReport(): String {
+        val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)
+        val androidReport = prefs.getString(
+            ShouterState.UI_INSPECTION_PREFIX + "com.openai.chatgpt", null
+        )
+        val webReport = prefs.getString(
+            ShouterState.UI_INSPECTION_PREFIX + "com.android.chrome", null
+        )
+        return buildString {
+            appendLine("SHOUTER UI INSPECTION")
+            appendLine("Only control metadata is collected. Accessibility node text is never included.")
+            appendLine()
+            appendLine("===== GPT ANDROID =====")
+            appendLine(androidReport ?: "No inspection captured yet. Open ChatGPT Android while Shouter monitoring is running.")
+            appendLine()
+            appendLine("===== GPT WEB (CHROME) =====")
+            append(webReport ?: "No inspection captured yet. Open ChatGPT in Chrome while Shouter monitoring is running.")
+        }
     }
 
     private fun renderStatus() {
