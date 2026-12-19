@@ -25,10 +25,11 @@ Every separate command must have a fresh UUID v4. The same command keeps the sam
 
 ## Simple design
 
-- One Android Accessibility Service observes the active app.
+- One Android Accessibility Service inspects all available app windows, including both windows during split-screen when Android exposes them.
 - Two small app profiles identify the supported app and handle its UI.
 - Shared Kotlin code parses commands, checks UUIDs and applies the command rules.
-- The action is sent back through the same app profile that found the command.
+- The action is sent back through the same app profile and originating window that found the command.
+- If a Context window full dialog appears, Shouter clicks New chat and retries the same pending activation message once in that app.
 
 ## Build
 
@@ -47,6 +48,7 @@ This is an initial Android implementation, not a verified working integration ye
 - GPT Android and GPT Web profiles currently share a generic accessibility-tree reader and composer/sender routine.
 - The app-specific selectors have not yet been validated against the actual ChatGPT Android UI or ChatGPT in Chrome on the user's tablet.
 - Chrome's accessibility tree may expose the page differently from the native app.
+- Split-screen window visibility and context-full recovery have not yet been verified on the target tablet.
 - Notification permission behavior and real-device interaction still need testing.
 - Handled UUIDs are held in memory while the service process is running.
 
