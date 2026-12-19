@@ -243,10 +243,13 @@ class ShouterAccessibilityService : AccessibilityService() {
                 NotificationChannel(channelId, "Shouter", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
+        val receivedAt = System.currentTimeMillis()
         val notification = Notification.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Shouter")
             .setContentText(message)
+            .setWhen(receivedAt)
+            .setShowWhen(true)
             .setAutoCancel(true)
             .build()
         manager.notify(commandId.hashCode(), notification)
