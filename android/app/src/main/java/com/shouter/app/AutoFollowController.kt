@@ -193,7 +193,7 @@ internal class AutoFollowController(
     }
 
     private companion object {
-        const val FOLLOW_INTERVAL_MS = 100L
+        const val FOLLOW_INTERVAL_MS = 400L
         const val MAX_NODES = 2500
         val ALLOWED_PACKAGES = setOf("com.openai.chatgpt", "com.android.chrome")
     }
