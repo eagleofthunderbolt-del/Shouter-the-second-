@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 class ShouterAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val handledIds = mutableSetOf<String>()
+    private val pendingIds = mutableSetOf<String>()
     private val notifiedIds = mutableSetOf<String>()
     private val retryScheduled = mutableSetOf<String>()
     private val profiles: Map<String, AppProfile> by lazy {
@@ -20,16 +21,16 @@ class ShouterAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Inspect every visible accessibility window, not only the focused one.
         windows.orEmpty().forEach(::inspectWindow)
     }
 
     private fun inspectWindow(window: AccessibilityWindowInfo) {
         val root = window.root ?: return
-        val packageName = root.packageName?.toString() ?: return
-        val profile = profiles[packageName] ?: return
+        val profile = profiles[root.packageName?.toString()] ?: return
         profile.findCommands(root).forEach { command ->
-            if (command.id !in handledIds) processCommand(command, profile, window.id)
+            if (command.id !in handledIds && command.id !in pendingIds) {
+                processCommand(command, profile, window.id)
+            }
         }
     }
 
@@ -54,24 +55,47 @@ class ShouterAccessibilityService : AccessibilityService() {
         windowId: Int,
         isRecoveryAttempt: Boolean = false
     ) {
-        if (command.id in handledIds) return
-        val root = findTargetWindow(windowId, profile.packageName) ?: return
-        when (profile.sendActivation(root)) {
-            ActivationResult.SENT -> {
-                handledIds.add(command.id)
-                retryScheduled.remove(command.id)
-            }
-            ActivationResult.NEEDS_NEW_CHAT -> {
-                // The profile clicked New chat. Retry the same injection in
-                // that same app after the new conversation is ready.
-                if (!isRecoveryAttempt && retryScheduled.add(command.id)) {
-                    handler.postDelayed({
-                        attemptActivation(command, profile, windowId, isRecoveryAttempt = true)
-                    }, NEW_CHAT_WAIT_MS)
-                }
-            }
-            ActivationResult.FAILED -> Unit
+        if (command.id in handledIds || !pendingIds.add(command.id)) return
+        val root = findTargetWindow(windowId, profile.packageName)
+        if (root == null) {
+            pendingIds.remove(command.id)
+            return
         }
+
+        when (profile.sendActivation(root)) {
+            ActivationResult.SENT -> handler.postDelayed({
+                val freshRoot = findTargetWindow(windowId, profile.packageName)
+                if (freshRoot != null && profile.recoverContextFull(freshRoot)) {
+                    scheduleRecovery(command, profile, windowId, isRecoveryAttempt)
+                } else {
+                    handledIds.add(command.id)
+                    pendingIds.remove(command.id)
+                }
+            }, SEND_VERIFY_WAIT_MS)
+
+            ActivationResult.NEEDS_NEW_CHAT -> {
+                pendingIds.remove(command.id)
+                scheduleRecovery(command, profile, windowId, isRecoveryAttempt)
+            }
+
+            ActivationResult.FAILED -> pendingIds.remove(command.id)
+        }
+    }
+
+    private fun scheduleRecovery(
+        command: ShouterCommand,
+        profile: AppProfile,
+        windowId: Int,
+        isRecoveryAttempt: Boolean
+    ) {
+        if (isRecoveryAttempt || !retryScheduled.add(command.id)) {
+            pendingIds.remove(command.id)
+            return
+        }
+        handler.postDelayed({
+            pendingIds.remove(command.id)
+            attemptActivation(command, profile, windowId, isRecoveryAttempt = true)
+        }, NEW_CHAT_WAIT_MS)
     }
 
     private fun findTargetWindow(
@@ -105,6 +129,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     companion object {
+        private const val SEND_VERIFY_WAIT_MS = 650L
         private const val NEW_CHAT_WAIT_MS = 900L
     }
 }
