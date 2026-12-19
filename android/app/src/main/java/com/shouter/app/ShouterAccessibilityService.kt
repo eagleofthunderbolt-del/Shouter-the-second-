@@ -9,6 +9,18 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 
 class ShouterAccessibilityService : AccessibilityService() {
+    companion object {
+        @Volatile private var activeInstance: ShouterAccessibilityService? = null
+
+        fun clearDeduplicationMemory(): Boolean {
+            val service = activeInstance ?: return false
+            service.handledIds.clear()
+            service.duplicateLoggedIds.clear()
+            ShouterDiagnostics.record(service, "MEMORY", "Deduplication memory cleared manually")
+            return true
+        }
+    }
+
     private val handledIds = mutableSetOf<String>()
     private val duplicateLoggedIds = mutableSetOf<String>()
     private val autoFollow = AutoFollowController(this)
@@ -19,6 +31,7 @@ class ShouterAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        activeInstance = this
         status.edit().putBoolean(ShouterState.SERVICE_RUNNING, true).apply()
         ShouterDiagnostics.record(this, "SERVICE", "Accessibility service connected")
         recordAction("Monitoring service connected")
@@ -37,6 +50,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         autoFollow.cancel()
         status.edit().putBoolean(ShouterState.SERVICE_RUNNING, false).apply()
         ShouterDiagnostics.record(this, "SERVICE", "Accessibility service stopped")
