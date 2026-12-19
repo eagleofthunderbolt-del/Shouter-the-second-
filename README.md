@@ -25,11 +25,11 @@ Every separate command must have a fresh UUID v4. The same command keeps the sam
 
 ## Simple design
 
-- One Android Accessibility Service inspects all available app windows, including both windows during split-screen when Android exposes them.
+- One Android Accessibility Service inspects available app windows, including both split-screen windows when Android exposes them.
 - Two small app profiles identify the supported app and handle its UI.
 - Shared Kotlin code parses commands, checks UUIDs and applies the command rules.
-- The action is sent back through the same app profile and originating window that found the command.
-- If a Context window full dialog appears, Shouter clicks New chat and retries the same pending activation message once in that app.
+- The action is sent through the same app profile and originating window that found the command.
+- Each UUID is attempted once per service session. A failed attempt is recorded and is not automatically retried.
 
 ## Build
 
@@ -39,7 +39,7 @@ The Android project is in `android/`. Build a debug APK with:
 gradle -p android :app:assembleDebug
 ```
 
-GitHub Actions builds the debug APK on changes to the Android project and uploads it as an artifact.
+GitHub Actions builds the debug APK on changes to the Android project and uploads it as an artifact. If the repository signing secrets are configured, it also builds a permanently signed release APK.
 
 ## Current implementation limits
 
@@ -48,8 +48,8 @@ This is an initial Android implementation, not a verified working integration ye
 - GPT Android and GPT Web profiles currently share a generic accessibility-tree reader and composer/sender routine.
 - The app-specific selectors have not yet been validated against the actual ChatGPT Android UI or ChatGPT in Chrome on the user's tablet.
 - Chrome's accessibility tree may expose the page differently from the native app.
-- Split-screen window visibility and context-full recovery have not yet been verified on the target tablet.
+- Split-screen window visibility has not yet been verified on the target tablet.
 - Notification permission behavior and real-device interaction still need testing.
-- Handled UUIDs are held in memory while the service process is running.
+- Handled UUIDs are held in memory while the service process is running. Failed commands are not retried automatically.
 
 Do not treat a successful build as proof that either target integration works. Test the actual ChatGPT Android app first, then ChatGPT in Chrome on the target tablet.
