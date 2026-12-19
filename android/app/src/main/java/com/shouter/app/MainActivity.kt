@@ -1,32 +1,124 @@
 package com.shouter.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : Activity() {
+    private lateinit var statusView: TextView
+    private lateinit var detailView: TextView
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            renderStatus()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val status = TextView(this).apply {
-            text = "Shouter is installed. Enable its Accessibility Service to start monitoring."
+        val title = TextView(this).apply {
+            text = "Shouter"
+            textSize = 28f
+            setPadding(0, 0, 0, 12)
+        }
+        statusView = TextView(this).apply {
             textSize = 18f
-            setPadding(32, 32, 32, 24)
+            setPadding(0, 8, 0, 16)
+        }
+        detailView = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, 8, 0, 16)
         }
         val enable = Button(this).apply {
             text = "Open Accessibility Settings"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         }
-        val layout = LinearLayout(this).apply {
+        val refreshButton = Button(this).apply {
+            text = "Refresh status"
+            setOnClickListener { renderStatus() }
+        }
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
-            addView(status)
+            addView(title)
+            addView(statusView)
+            addView(detailView)
             addView(enable)
+            addView(refreshButton)
         }
-        setContentView(layout)
+        setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderStatus()
+        handler.removeCallbacks(refresh)
+        handler.post(refresh)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresh)
+        super.onPause()
+    }
+
+    private fun renderStatus() {
+        val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)
+        val enabled = isShouterAccessibilityEnabled()
+        val running = prefs.getBoolean(ShouterState.SERVICE_RUNNING, false)
+        val androidSeen = prefs.getLong(ShouterState.GPT_ANDROID_SEEN, 0L)
+        val webSeen = prefs.getLong(ShouterState.GPT_WEB_SEEN, 0L)
+        val lastScan = prefs.getLong(ShouterState.LAST_SCAN, 0L)
+        val command = prefs.getString(ShouterState.LAST_COMMAND, "No command detected yet")
+        val action = prefs.getString(ShouterState.LAST_ACTION, "No action yet")
+        val scans = prefs.getLong(ShouterState.SCAN_COUNT, 0L)
+        val detections = prefs.getLong(ShouterState.COMMAND_COUNT, 0L)
+
+        statusView.text = buildString {
+            appendLine("Accessibility permission: " + if (enabled) "ENABLED" else "DISABLED")
+            appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")
+            appendLine("GPT Android: " + seenLabel(androidSeen))
+            append("GPT Web (Chrome): " + seenLabel(webSeen))
+        }
+        detailView.text = buildString {
+            appendLine("Last screen inspection: " + timeLabel(lastScan))
+            appendLine("Screens inspected: $scans")
+            appendLine("Commands detected: $detections")
+            appendLine()
+            appendLine("Last command: $command")
+            append("Last action: $action")
+        }
+    }
+
+    private fun seenLabel(timestamp: Long): String =
+        if (timestamp == 0L) "NOT SEEN" else "SEEN at " + timeLabel(timestamp)
+
+    private fun timeLabel(timestamp: Long): String =
+        if (timestamp == 0L) "Never" else DateFormat.getTimeInstance().format(Date(timestamp))
+
+    private fun isShouterAccessibilityEnabled(): Boolean {
+        val manager = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val expected = ComponentName(this, ShouterAccessibilityService::class.java)
+            .flattenToString().lowercase()
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any { info ->
+                ComponentName(info.resolveInfo.serviceInfo.packageName,
+                    info.resolveInfo.serviceInfo.name).flattenToString().lowercase() == expected
+            }
     }
 }
