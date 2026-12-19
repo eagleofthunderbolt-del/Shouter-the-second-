@@ -112,7 +112,7 @@ class ShouterAccessibilityService : AccessibilityService() {
         }
 
         ShouterDiagnostics.record(this, "ACTION", "Attempting activation in ${profile.packageName} · ${command.id}")
-        when (profile.sendActivation(root, this)) {
+        when (profile.sendActivation(root, this, windowId)) {
             ActivationResult.SENT -> {
                 ShouterDiagnostics.record(
                     this,
