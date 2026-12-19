@@ -24,6 +24,7 @@ import java.util.UUID
 class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var detailView: TextView
+    private lateinit var diagnosticsView: TextView
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = object : Runnable {
         override fun run() {
@@ -57,7 +58,7 @@ class MainActivity : Activity() {
             text = "Copy monitoring test prompt"
             setOnClickListener { copyMonitoringTestPrompt() }
         }
-        val refreshButton = Button(this).apply {
+        val copyDiagnostics = Button(this).apply {\n            text = "Copy diagnostics"\n            setOnClickListener {\n                val report = buildDiagnosticsReport()\n                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager\n                clipboard.setPrimaryClip(ClipData.newPlainText("Shouter diagnostics", report))\n                Toast.makeText(this@MainActivity, "Diagnostics copied. Chat text is excluded.", Toast.LENGTH_LONG).show()\n            }\n        }\n        val clearDiagnostics = Button(this).apply {\n            text = "Clear diagnostics"\n            setOnClickListener { ShouterDiagnostics.clear(this@MainActivity); renderStatus() }\n        }\n        val refreshButton = Button(this).apply {
             text = "Refresh status"
             setOnClickListener { renderStatus() }
         }
@@ -127,7 +128,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun seenLabel(timestamp: Long): String =
+    private fun buildDiagnosticsReport(): String = buildString {\n        appendLine("SHOUTER DIAGNOSTICS")\n        appendLine("Accessibility enabled: " + isShouterAccessibilityEnabled())\n        val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)\n        appendLine("Service running: " + prefs.getBoolean(ShouterState.SERVICE_RUNNING, false))\n        appendLine("Accessibility events: " + prefs.getLong(ShouterState.SCAN_COUNT, 0L))\n        appendLine("Commands detected: " + prefs.getLong(ShouterState.COMMAND_COUNT, 0L))\n        appendLine("Last observed app: " + prefs.getString(ShouterState.LAST_EVENT_APP, "None"))\n        appendLine()\n        append(ShouterDiagnostics.read(this@MainActivity).ifBlank { "No diagnostic events recorded." })\n    }\n\n    private fun seenLabel(timestamp: Long): String =
         if (timestamp == 0L) "NOT SEEN" else "SEEN at " + timeLabel(timestamp)
 
     private fun timeLabel(timestamp: Long): String =
