@@ -88,12 +88,13 @@ internal class AutoFollowController(
             service.windows.forEach { window ->
                 var root: AccessibilityNodeInfo? = null
                 try {
-                    root = window.root ?: return@forEach
-                    if (root.packageName?.toString() != packageName) return@forEach
-                    val area = visibleArea(root)
+                    val candidateRoot = window.root ?: return@forEach
+                    root = candidateRoot
+                    if (candidateRoot.packageName?.toString() != packageName) return@forEach
+                    val area = visibleArea(candidateRoot)
                     if (area > selectedArea) {
                         selectedRoot?.let(::release)
-                        selectedRoot = root
+                        selectedRoot = candidateRoot
                         root = null
                         selectedArea = area
                     }
