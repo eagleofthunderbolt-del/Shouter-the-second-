@@ -22,10 +22,10 @@ object ShouterUiInspector {
     )
 
     @Synchronized
-    fun capture(context: Context, root: AccessibilityNodeInfo, packageName: String, windowId: Int) {
+    fun capture(context: Context, root: AccessibilityNodeInfo, packageName: String, windowId: Int, force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         val previousCapture = lastCaptureAt[packageName] ?: 0L
-        if (now - previousCapture < MIN_CAPTURE_INTERVAL_MS) return
+        if (!force && now - previousCapture < MIN_CAPTURE_INTERVAL_MS) return
         lastCaptureAt[packageName] = now
 
         val rows = mutableListOf<String>()
