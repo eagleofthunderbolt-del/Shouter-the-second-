@@ -1,5 +1,6 @@
 package com.shouter.app
 
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 
 interface AppProfile {
