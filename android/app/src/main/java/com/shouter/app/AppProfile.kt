@@ -69,7 +69,7 @@ abstract class AccessibilityAppProfile(
             return ActivationResult.FAILED
         }
         if (packageName == "com.android.chrome") {
-            scheduleChromeSendRetry(service, context, windowId, attempt = 1)
+            scheduleChromeSendCheck(service, context, windowId)
             return ActivationResult.PENDING
         }
 
@@ -81,22 +81,12 @@ abstract class AccessibilityAppProfile(
 
         return try {
             ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
-            val send = if (packageName == "com.android.chrome") {
-                val result = findUniqueChromeSendControlWithDiagnostics(freshRoot)
-                ShouterDiagnostics.record(
-                    context,
-                    "CHROME SEND",
-                    "labelMatches=${result.labelMatches}, visibleLabels=${result.visibleLabels}, enabledLabels=${result.enabledLabels}, clickableAncestors=${result.clickableAncestors}, uniqueCandidates=${result.uniqueCandidates}, traversalTruncated=${result.traversalTruncated}"
-                )
-                result.control
-            } else {
-                findUniqueSendControl(freshRoot)
-                    ?: if (packageName == "com.openai.chatgpt") {
-                        findChatGptAndroidSendControl(freshRoot)
-                    } else {
-                        null
-                    }
-            }
+            val send = findUniqueSendControl(freshRoot)
+                ?: if (packageName == "com.openai.chatgpt") {
+                    findChatGptAndroidSendControl(freshRoot)
+                } else {
+                    null
+                }
             if (send == null) {
                 ShouterDiagnostics.record(
                     context,
@@ -123,35 +113,31 @@ abstract class AccessibilityAppProfile(
     }
 
     /**
-     * Retry Chrome Send lookup against fresh roots from the exact originating
-     * window. Delayed retries avoid blocking the accessibility event thread.
-     * Injection is never repeated.
+     * Wait briefly for Chrome to publish the updated composer controls, then
+     * inspect the same window once. Never repeat injection or guess a target.
      */
-    private fun scheduleChromeSendRetry(service: AccessibilityService, context: Context, windowId: Int, attempt: Int) {
+    private fun scheduleChromeSendCheck(service: AccessibilityService, context: Context, windowId: Int) {
         Handler(Looper.getMainLooper()).postDelayed({
             val freshRoot = acquireExactWindowRoot(service, windowId)
             if (freshRoot == null) {
-                if (attempt < CHROME_SEND_MAX_ATTEMPTS) scheduleChromeSendRetry(service, context, windowId, attempt + 1)
-                else ShouterDiagnostics.record(context, "FAILURE", "Chrome Send retry timed out: originating window unavailable")
+                ShouterDiagnostics.record(context, "FAILURE", "Chrome window unavailable after injection; no control clicked")
                 return@postDelayed
             }
             try {
                 ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
-                val result = findUniqueChromeSendControlWithDiagnostics(freshRoot)
-                val detail = "attempt=" + attempt + ", labelMatches=" + result.labelMatches + ", visibleLabels=" + result.visibleLabels + ", enabledLabels=" + result.enabledLabels + ", clickableAncestors=" + result.clickableAncestors + ", uniqueCandidates=" + result.uniqueCandidates + ", traversalTruncated=" + result.traversalTruncated
-                ShouterDiagnostics.record(context, "CHROME SEND", detail)
-                val send = result.control
-                if (send != null) {
-                    val clicked = try { send.performAction(AccessibilityNodeInfo.ACTION_CLICK) } finally { send.recycle() }
-                    ShouterDiagnostics.record(context, if (clicked) "ACTION" else "FAILURE", "Chrome explicit Send click " + if (clicked) "accepted by Android UI" else "rejected by Android UI")
-                } else if (attempt < CHROME_SEND_MAX_ATTEMPTS) {
-                    scheduleChromeSendRetry(service, context, windowId, attempt + 1)
+                val send = findUniqueSendControl(freshRoot, ::hasChromeSendLabel)
+                if (send == null) {
+                    ShouterDiagnostics.record(context, "FAILURE", "Chrome Send control not uniquely identified after one refresh; no control clicked")
                 } else {
-                    ShouterDiagnostics.record(context, "FAILURE", "Chrome Send control not uniquely identified after " + attempt + " refreshed attempts; no control clicked")
+                    val clicked = try { send.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                    finally { send.recycle() }
+                    ShouterDiagnostics.record(context, if (clicked) "ACTION" else "FAILURE",
+                        "Chrome explicit Send click " + if (clicked) "accepted by Android UI" else "rejected by Android UI")
                 }
             } finally { freshRoot.recycle() }
-        }, CHROME_SEND_RETRY_DELAY_MS)
+        }, CHROME_SEND_DELAY_MS)
     }
+
     /**
      * Reacquire by the exact ID that raised the command. Never select the first
      * window merely because its package matches: apps can expose tiny auxiliary
@@ -191,94 +177,6 @@ abstract class AccessibilityAppProfile(
      */
     private fun findUniqueSendControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
         findUniqueSendControl(root, ::isExplicitSendLabel)
-
-    /**
-     * Chrome may expose the same accessible name in more than one field
-     * (for example text="Send" and contentDescription="send"). Match each
-     * field independently instead of comparing their concatenation.
-     */
-    private data class ChromeSendSearchResult(
-        val control: AccessibilityNodeInfo?,
-        val labelMatches: Int,
-        val visibleLabels: Int,
-        val enabledLabels: Int,
-        val clickableAncestors: Int,
-        val uniqueCandidates: Int,
-        val traversalTruncated: Boolean
-    )
-
-    /**
-     * Chrome-only instrumentation. It records counts and control state only,
-     * never the text or description values themselves.
-     */
-    private fun findUniqueChromeSendControlWithDiagnostics(
-        root: AccessibilityNodeInfo
-    ): ChromeSendSearchResult {
-        val candidates = linkedMapOf<String, AccessibilityNodeInfo>()
-        var visited = 0
-        var labelMatches = 0
-        var visibleLabels = 0
-        var enabledLabels = 0
-        var clickableAncestors = 0
-
-        fun visit(node: AccessibilityNodeInfo) {
-            if (++visited > MAX_NODES) return
-            try {
-                if (hasChromeSendLabel(node)) {
-                    labelMatches++
-                    if (node.isVisibleToUser) visibleLabels++
-                    if (node.isEnabled) enabledLabels++
-                    if (node.isVisibleToUser && node.isEnabled) {
-                        var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
-                        var depth = 0
-                        while (current != null && depth <= MAX_ANCESTOR_DEPTH) {
-                            if (current.isVisibleToUser && current.isEnabled && current.isClickable) {
-                                clickableAncestors++
-                                val key = sendNodeIdentity(current)
-                                if (!candidates.containsKey(key)) {
-                                    candidates[key] = AccessibilityNodeInfo.obtain(current)
-                                }
-                                current.recycle()
-                                current = null
-                                break
-                            }
-                            val parent = try { current.parent } catch (_: RuntimeException) { null }
-                            current.recycle()
-                            current = parent
-                            depth++
-                        }
-                        current?.recycle()
-                    }
-                }
-                for (index in 0 until node.childCount) {
-                    if (visited >= MAX_NODES) break
-                    val child = try { node.getChild(index) } catch (_: RuntimeException) { null } ?: continue
-                    try { visit(child) } finally { child.recycle() }
-                }
-            } catch (_: RuntimeException) {
-                // Accessibility nodes can become stale while the app redraws.
-            }
-        }
-
-        visit(root)
-        val truncated = visited > MAX_NODES
-        val uniqueCount = candidates.size
-        val control = if (!truncated && uniqueCount == 1) {
-            candidates.values.single()
-        } else {
-            candidates.values.forEach { it.recycle() }
-            null
-        }
-        return ChromeSendSearchResult(
-            control = control,
-            labelMatches = labelMatches,
-            visibleLabels = visibleLabels,
-            enabledLabels = enabledLabels,
-            clickableAncestors = clickableAncestors,
-            uniqueCandidates = uniqueCount,
-            traversalTruncated = truncated
-        )
-    }
 
     private fun findUniqueSendControl(
         root: AccessibilityNodeInfo,
@@ -458,8 +356,7 @@ abstract class AccessibilityAppProfile(
 
     private companion object {
         const val MAX_NODES = 3000
-        const val CHROME_SEND_MAX_ATTEMPTS = 8
-        const val CHROME_SEND_RETRY_DELAY_MS = 120L
+        const val CHROME_SEND_DELAY_MS = 250L
         const val MAX_ANCESTOR_DEPTH = 4
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
     }
