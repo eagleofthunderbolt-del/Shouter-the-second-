@@ -68,4 +68,9 @@ See [Command Format](docs/COMMAND_FORMAT.md).
 
 The command format, occurrence-handling design, backbone architecture, and two integration specifications are documented in this repository.
 
-The Android app, Chrome extension, parser, occurrence handler, and action controller have **not** yet been implemented. The documented behavior has not yet been verified in either target app.
+The shared JavaScript backbone is now implemented in `src/backbone/`:
+- `command-parser.js` parses the three commands and validates UUID v4 IDs.
+- `occurrence-handler.js` handles each ID once per running session, including simultaneous repeated observations.
+- `action-controller.js` maps each command to the required integration operations.
+
+Automated tests are in `test/` and run with `npm test`. The backbone tests have passed locally (10 tests). The Android app and Chrome extension are **not yet implemented**, and integration behavior has not yet been verified in either target app.
