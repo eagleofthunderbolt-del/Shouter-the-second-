@@ -42,13 +42,13 @@ class ShouterAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
         val packageName = event?.packageName?.toString()
-        autoFollow.onAccessibilityEvent(packageName)
+        if (isShouterEnabled()) autoFollow.onAccessibilityEvent(packageName)
         status.edit()
             .putLong(ShouterState.LAST_SCAN, now)
             .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
             .putString(ShouterState.LAST_EVENT_APP, packageName ?: "Unknown")
             .apply()
-        windows.orEmpty().forEach(::inspectWindow)
+        if (!isShouterEnabled()) return\n        windows.orEmpty().forEach(::inspectWindow)
     }
 
     override fun onDestroy() {
@@ -60,7 +60,7 @@ class ShouterAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun inspectWindow(window: AccessibilityWindowInfo) {
+    private fun isShouterEnabled(): Boolean =\n        status.getBoolean(ShouterState.SHOUTER_ENABLED, true)\n\n    private fun inspectWindow(window: AccessibilityWindowInfo) {
         val root = window.root ?: return
         val packageName = root.packageName?.toString() ?: return
         val profile = profiles[packageName] ?: return
@@ -95,7 +95,7 @@ class ShouterAccessibilityService : AccessibilityService() {
      */
     private fun scheduleContextRecovery(profile: AppProfile, windowId: Int) {
         Handler(Looper.getMainLooper()).postDelayed({
-            if (activeInstance !== this) return@postDelayed
+            if (activeInstance !== this || !isShouterEnabled()) return@postDelayed
 
             val root = findTargetWindow(windowId, profile.packageName)
             if (root == null) {
