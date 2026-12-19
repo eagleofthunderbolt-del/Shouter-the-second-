@@ -50,6 +50,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             "com.openai.chatgpt" -> status.edit().putLong(ShouterState.GPT_ANDROID_SEEN, now).apply()
             "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
         }
+        ShouterUiInspector.capture(this, root, packageName, window.id)
 
         profile.findCommands(root).forEach { command ->
             if (command.id in handledIds) {
