@@ -14,7 +14,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ScrollView\nimport android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.text.DateFormat
@@ -49,6 +49,24 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 16)
         }
         diagnosticsView = TextView(this).apply { textSize = 13f; setPadding(0, 8, 0, 16) }
+        val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)
+        val shouterSwitch = Switch(this).apply {
+            text = "Shouter"
+            isChecked = prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(ShouterState.SHOUTER_ENABLED, checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Shouter ON" else "Shouter OFF", Toast.LENGTH_SHORT).show()
+                renderStatus()
+            }
+        }
+        val autoScrollSwitch = Switch(this).apply {
+            text = "Auto-scroll"
+            isChecked = prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(ShouterState.AUTO_SCROLL_ENABLED, checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Auto-scroll ON" else "Auto-scroll OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
         val enable = Button(this).apply {
             text = "Enable / check Accessibility"
             setOnClickListener {
@@ -172,7 +190,7 @@ class MainActivity : Activity() {
 
         statusView.text = buildString {
             appendLine("Accessibility permission: " + if (enabled) "ENABLED" else "DISABLED")
-            appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")
+            appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")\n            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")\n            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
             appendLine("GPT Android: " + seenLabel(androidSeen))
             append("GPT Web (Chrome): " + seenLabel(webSeen))
         }
