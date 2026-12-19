@@ -81,6 +81,17 @@ class MainActivity : Activity() {
             text = "Clear diagnostics"
             setOnClickListener { ShouterDiagnostics.clear(this@MainActivity); renderStatus() }
         }
+        val clearDeduplication = Button(this).apply {
+            text = "Clear deduplication memory"
+            setOnClickListener {
+                val cleared = ShouterAccessibilityService.clearDeduplicationMemory()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (cleared) "Deduplication memory cleared." else "Monitoring service is not running.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
         val refreshButton = Button(this).apply {
             text = "Refresh status"
             setOnClickListener { renderStatus() }
@@ -96,6 +107,7 @@ class MainActivity : Activity() {
             addView(copyDiagnostics)
             addView(copyUiInspection)
             addView(clearDiagnostics)
+            addView(clearDeduplication)
             addView(refreshButton)
             addView(TextView(this@MainActivity).apply { text = "Recent diagnostics"; textSize = 18f; setPadding(0, 20, 0, 8) })
             addView(diagnosticsView)
