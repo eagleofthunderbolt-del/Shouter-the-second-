@@ -49,8 +49,7 @@ abstract class AccessibilityAppProfile(
 
         val send = findNode(root) { node ->
             val label = labelOf(node)
-            node.isClickable && node.isEnabled &&
-                (label.contains("send") || label.contains("submit"))
+            node.isClickable && (label.contains("send") || label.contains("submit"))
         }
         if (send == null) {
             ShouterDiagnostics.record(context, "FAILURE", "Send control not found: no clickable node labelled send or submit")
