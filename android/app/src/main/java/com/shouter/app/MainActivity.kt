@@ -2,7 +2,10 @@ package com.shouter.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -13,8 +16,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import java.text.DateFormat
 import java.util.Date
+import java.util.UUID
 
 class MainActivity : Activity() {
     private lateinit var statusView: TextView
@@ -48,6 +53,10 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
+        val testPrompt = Button(this).apply {
+            text = "Copy monitoring test prompt"
+            setOnClickListener { copyMonitoringTestPrompt() }
+        }
         val refreshButton = Button(this).apply {
             text = "Refresh status"
             setOnClickListener { renderStatus() }
@@ -59,6 +68,7 @@ class MainActivity : Activity() {
             addView(statusView)
             addView(detailView)
             addView(enable)
+            addView(testPrompt)
             addView(refreshButton)
         }
         setContentView(ScrollView(this).apply { addView(content) })
@@ -74,6 +84,15 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(refresh)
         super.onPause()
+    }
+
+    private fun copyMonitoringTestPrompt() {
+        val id = UUID.randomUUID().toString()
+        val command = "//Shouter-ImDeactivating id=$id"
+        val prompt = "Reply with exactly this line as the final line of your response, with no changes: $command"
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Shouter monitoring test", prompt))
+        Toast.makeText(this, "Test prompt copied. Paste it into GPT Android or GPT Web.", Toast.LENGTH_LONG).show()
     }
 
     private fun renderStatus() {
