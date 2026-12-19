@@ -64,9 +64,6 @@ class ShouterAccessibilityService : AccessibilityService() {
     private fun isShouterEnabled(): Boolean =
         status.getBoolean(ShouterState.SHOUTER_ENABLED, true)
 
-    private fun isShouterEnabled(): Boolean =
-        status.getBoolean(ShouterState.SHOUTER_ENABLED, true)
-
     private fun inspectWindow(window: AccessibilityWindowInfo) {
         val root = window.root ?: return
         val packageName = root.packageName?.toString() ?: return
