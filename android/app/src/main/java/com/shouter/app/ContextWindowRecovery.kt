@@ -1,40 +1,66 @@
 package com.shouter.app
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.Locale
 
 /** Opens a fresh ChatGPT conversation when its context-limit notice is visible. */
 object ContextWindowRecovery {
     private val handledWindows = mutableSetOf<String>()
+    private val lastReportedState = mutableMapOf<String, String>()
 
-    fun checkAndOpenNewChat(service: AccessibilityService, root: AccessibilityNodeInfo,
-        packageName: String, windowId: Int, onNewChatClicked: () -> Unit): Boolean {
+    fun checkAndOpenNewChat(
+        service: AccessibilityService,
+        root: AccessibilityNodeInfo,
+        packageName: String,
+        windowId: Int,
+        onNewChatClicked: () -> Unit
+    ): Boolean {
         if (packageName != "com.openai.chatgpt" && packageName != "com.android.chrome") return false
-        val key = packageName + ":" + windowId
+        val key = "$packageName:$windowId"
         val reason = findContextLimitMessage(root)
         if (reason == null) {
             handledWindows.remove(key)
+            lastReportedState.remove(key)
             return false
         }
         if (key in handledWindows) return true
-        ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message detected (" + reason + ") in " + packageName)
-        val newChat = findNewChatControl(root)
-        if (newChat == null) {
-            ShouterDiagnostics.record(service, "CONTEXT", "Context-limit message found; New Chat control not uniquely identified in " + packageName)
+
+        reportOnce(service, key, "detected:$reason", "Context-limit message detected ($reason) in $packageName")
+        val result = findNewChatControl(root)
+        if (result.control == null) {
+            reportOnce(
+                service,
+                key,
+                "control:" + result.candidateCount,
+                "New Chat control not uniquely identified in $packageName; matching clickable candidates=" + result.candidateCount
+            )
             return true
         }
-        val clicked = try { newChat.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-            catch (_: RuntimeException) { false }
-            finally { newChat.recycle() }
+
+        val clicked = try {
+            result.control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } catch (_: RuntimeException) {
+            false
+        } finally {
+            result.control.recycle()
+        }
+
         if (clicked) {
             handledWindows.add(key)
-            ShouterDiagnostics.record(service, "CONTEXT", "New Chat click accepted in " + packageName + "; recovery timer started")
+            ShouterDiagnostics.record(service, "CONTEXT", "New Chat click accepted in $packageName; recovery timer started")
             onNewChatClicked()
         } else {
-            ShouterDiagnostics.record(service, "FAILURE", "New Chat click was rejected in " + packageName + "; will retry on next accessibility event")
+            reportOnce(service, key, "click-rejected", "New Chat click was rejected in $packageName; will retry")
         }
         return true
+    }
+
+    private fun reportOnce(service: AccessibilityService, key: String, state: String, message: String) {
+        if (lastReportedState[key] == state) return
+        lastReportedState[key] = state
+        ShouterDiagnostics.record(service, "CONTEXT", message)
     }
 
     private fun findContextLimitMessage(root: AccessibilityNodeInfo): String? {
@@ -57,18 +83,22 @@ object ContextWindowRecovery {
         return reason
     }
 
-    private fun findNewChatControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private data class NewChatSearchResult(val control: AccessibilityNodeInfo?, val candidateCount: Int)
+
+    private fun findNewChatControl(root: AccessibilityNodeInfo): NewChatSearchResult {
         val matches = linkedMapOf<String, AccessibilityNodeInfo>()
         walk(root) { node ->
-            val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString(),
-                node.viewIdResourceName).map { it.trim().lowercase(Locale.ROOT) }
-            if (labels.any { it == "new chat" || it == "new conversation" ||
-                    it.endsWith("/new_chat") || it.endsWith(":id/new_chat") }) {
+            val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
+                .map { it.trim().lowercase(Locale.ROOT) }
+            if (labels.any {
+                it.contains("new chat") || it.contains("new conversation") ||
+                    it.endsWith("/new_chat") || it.endsWith(":id/new_chat")
+            }) {
                 var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
                 var depth = 0
-                while (current != null && depth <= 4) {
+                while (current != null && depth <= 8) {
                     if (current.isVisibleToUser && current.isEnabled && current.isClickable) {
-                        val bounds = android.graphics.Rect()
+                        val bounds = Rect()
                         current.getBoundsInScreen(bounds)
                         val boundsKey = bounds.flattenToString()
                         if (!matches.containsKey(boundsKey)) matches[boundsKey] = AccessibilityNodeInfo.obtain(current)
@@ -85,10 +115,11 @@ object ContextWindowRecovery {
             }
         }
         if (matches.size != 1) {
+            val count = matches.size
             matches.values.forEach { it.recycle() }
-            return null
+            return NewChatSearchResult(null, count)
         }
-        return matches.values.single()
+        return NewChatSearchResult(matches.values.single(), 1)
     }
 
     private fun walk(root: AccessibilityNodeInfo, visit: (AccessibilityNodeInfo) -> Unit) {
