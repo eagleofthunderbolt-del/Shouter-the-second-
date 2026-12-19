@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 class ShouterAccessibilityService : AccessibilityService() {
     private val handledIds = mutableSetOf<String>()
     private val duplicateLoggedIds = mutableSetOf<String>()
+    private val autoFollow = AutoFollowController(this)
     private val status by lazy { getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE) }
     private val profiles: Map<String, AppProfile> by lazy {
         listOf(GptAndroidProfile(), GptWebProfile()).associateBy { it.packageName }
@@ -26,6 +27,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
         val packageName = event?.packageName?.toString()
+        autoFollow.onAccessibilityEvent(packageName)
         status.edit()
             .putLong(ShouterState.LAST_SCAN, now)
             .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
@@ -35,6 +37,7 @@ class ShouterAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        autoFollow.cancel()
         status.edit().putBoolean(ShouterState.SERVICE_RUNNING, false).apply()
         ShouterDiagnostics.record(this, "SERVICE", "Accessibility service stopped")
         recordAction("Monitoring service stopped")
