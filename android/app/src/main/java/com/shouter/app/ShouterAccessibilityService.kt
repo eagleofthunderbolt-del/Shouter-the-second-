@@ -90,11 +90,11 @@ class ShouterAccessibilityService : AccessibilityService() {
         when (command.type) {
             CommandType.IM_DEACTIVATING -> attemptActivation(command, profile, windowId)
             CommandType.NOTIFY_BUT_CONTINUE -> {
-                notifyOwner(command.message.orEmpty())
+                notifyOwner(command.id, command.message.orEmpty())
                 attemptActivation(command, profile, windowId)
             }
             CommandType.NOTIFY_OWNER -> {
-                notifyOwner(command.message.orEmpty())
+                notifyOwner(command.id, command.message.orEmpty())
                 ShouterDiagnostics.record(this, "DECISION", "NotifyOwner processed; Shouter is turning off · ${command.id}")
                 recordAction("Owner notified · Shouter turned off")
                 disableSelf()
@@ -138,7 +138,7 @@ class ShouterAccessibilityService : AccessibilityService() {
         return if (root.packageName?.toString() == packageName) root else null
     }
 
-    private fun notifyOwner(message: String) {
+    private fun notifyOwner(commandId: String, message: String) {
         val channelId = "shouter_commands"
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -152,7 +152,7 @@ class ShouterAccessibilityService : AccessibilityService() {
             .setContentText(message)
             .setAutoCancel(true)
             .build()
-        manager.notify(message.hashCode(), notification)
+        manager.notify(commandId.hashCode(), notification)
         ShouterDiagnostics.record(this, "NOTIFICATION", "Owner notification posted")
         recordAction("Owner notification posted")
     }
