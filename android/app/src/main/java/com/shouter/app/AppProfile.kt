@@ -73,12 +73,16 @@ abstract class AccessibilityAppProfile(
 
         return try {
             ShouterUiInspector.capture(context, freshRoot, packageName, windowId, force = true)
-            val send = findUniqueSendControl(freshRoot)
-                ?: if (packageName == "com.openai.chatgpt") {
-                    findChatGptAndroidSendControl(freshRoot)
-                } else {
-                    null
-                }
+            val send = if (packageName == "com.android.chrome") {
+                findUniqueChromeSendControl(freshRoot)
+            } else {
+                findUniqueSendControl(freshRoot)
+                    ?: if (packageName == "com.openai.chatgpt") {
+                        findChatGptAndroidSendControl(freshRoot)
+                    } else {
+                        null
+                    }
+            }
             if (send == null) {
                 ShouterDiagnostics.record(
                     context,
@@ -141,14 +145,28 @@ abstract class AccessibilityAppProfile(
      * Find labelled Send nodes, then resolve each to its nearest clickable
      * ancestor. Click only when the refreshed tree yields exactly one target.
      */
-    private fun findUniqueSendControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun findUniqueSendControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        findUniqueSendControl(root, ::isExplicitSendLabel)
+
+    /**
+     * Chrome may expose the same accessible name in more than one field
+     * (for example text="Send" and contentDescription="send"). Match each
+     * field independently instead of comparing their concatenation.
+     */
+    private fun findUniqueChromeSendControl(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+        findUniqueSendControl(root, ::hasChromeSendLabel)
+
+    private fun findUniqueSendControl(
+        root: AccessibilityNodeInfo,
+        matchesSendLabel: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo? {
         val candidates = linkedMapOf<String, AccessibilityNodeInfo>()
         var visited = 0
 
         fun visit(node: AccessibilityNodeInfo) {
             if (++visited > MAX_NODES) return
             try {
-                if (node.isVisibleToUser && node.isEnabled && isExplicitSendLabel(node)) {
+                if (node.isVisibleToUser && node.isEnabled && matchesSendLabel(node)) {
                     var current: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
                     var depth = 0
                     while (current != null && depth <= MAX_ANCESTOR_DEPTH) {
@@ -270,6 +288,13 @@ abstract class AccessibilityAppProfile(
         ).joinToString(" ").trim().lowercase()
         return labels in SEND_LABELS
     }
+
+    private fun hasChromeSendLabel(node: AccessibilityNodeInfo): Boolean =
+        listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString(),
+            node.viewIdResourceName
+        ).any { it.trim().lowercase() in SEND_LABELS }
 
     private fun sendNodeIdentity(node: AccessibilityNodeInfo): String {
         val bounds = android.graphics.Rect()
