@@ -1,6 +1,7 @@
 package com.shouter.app
 
-import android.os.Bundle\nimport android.content.Context
+import android.os.Bundle
+import android.content.Context
 import android.view.accessibility.AccessibilityNodeInfo
 
 enum class ActivationResult {
@@ -30,10 +31,17 @@ abstract class AccessibilityAppProfile(
 
     override fun sendActivation(root: AccessibilityNodeInfo, context: Context): ActivationResult {
         if (hasContextFull(root)) {
-            val clicked = clickNewChat(root)\n            ShouterDiagnostics.record(context, "RECOVERY", "Context-full popup after insertion; New chat click " + if (clicked) "accepted" else "failed")\n            return if (clicked) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
+            val clicked = clickNewChat(root)
+            ShouterDiagnostics.record(context, "RECOVERY", "Context-full popup after insertion; New chat click " + if (clicked) "accepted" else "failed")
+            return if (clicked) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
         }
 
-        val input = findNode(root) { it.isEditable }\n        if (input == null) {\n            ShouterDiagnostics.record(context, "FAILURE", "Composer not found: no editable accessibility node")\n            return ActivationResult.FAILED\n        }\n        ShouterDiagnostics.record(context, "INSPECTION", "Editable composer node found")
+        val input = findNode(root) { it.isEditable }
+        if (input == null) {
+            ShouterDiagnostics.record(context, "FAILURE", "Composer not found: no editable accessibility node")
+            return ActivationResult.FAILED
+        }
+        ShouterDiagnostics.record(context, "INSPECTION", "Editable composer node found")
         val arguments = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -41,25 +49,31 @@ abstract class AccessibilityAppProfile(
             )
         }
         if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+            ShouterDiagnostics.record(context, "FAILURE", "Composer rejected ACTION_SET_TEXT")
             return ActivationResult.FAILED
         }
+        ShouterDiagnostics.record(context, "ACTION", "Activation text inserted into composer")
 
         // The context-full dialog can appear after text entry. Never press Send
         // while that dialog is covering the conversation.
         if (hasContextFull(root)) {
-            return if (clickNewChat(root)) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
+            val clicked = clickNewChat(root)
+            ShouterDiagnostics.record(context, "RECOVERY", "Context-full popup after insertion; New chat click " + if (clicked) "accepted" else "failed")
+            return if (clicked) ActivationResult.NEEDS_NEW_CHAT else ActivationResult.FAILED
         }
 
         val send = findNode(root) { node ->
             val label = labelOf(node)
             node.isClickable && (label.contains("send") || label.contains("submit"))
-        } ?: return ActivationResult.FAILED
-
-        return if (send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            ActivationResult.SENT
-        } else {
-            ActivationResult.FAILED
         }
+        if (send == null) {
+            ShouterDiagnostics.record(context, "FAILURE", "Send control not found: no clickable node labelled send or submit")
+            return ActivationResult.FAILED
+        }
+        ShouterDiagnostics.record(context, "INSPECTION", "Candidate Send control found")
+        val clicked = send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        ShouterDiagnostics.record(context, if (clicked) "ACTION" else "FAILURE", "Send click " + if (clicked) "accepted by Android UI" else "rejected by Android UI")
+        return if (clicked) ActivationResult.SENT else ActivationResult.FAILED
     }
 
     override fun recoverContextFull(root: AccessibilityNodeInfo): Boolean =
