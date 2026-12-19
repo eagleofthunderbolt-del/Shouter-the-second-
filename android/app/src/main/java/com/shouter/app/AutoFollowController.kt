@@ -20,8 +20,12 @@ internal class AutoFollowController(
     private var requestedPackage: String? = null
     private var pendingTick: Runnable? = null
 
+    private fun isAutoScrollEnabled(): Boolean =
+        service.getSharedPreferences(ShouterState.PREFS, android.content.Context.MODE_PRIVATE)
+            .getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)
+
     fun onAccessibilityEvent(packageName: String?) {
-        if (packageName == null || packageName !in ALLOWED_PACKAGES) return
+        if (!isAutoScrollEnabled() || packageName == null || packageName !in ALLOWED_PACKAGES) return
         requestedPackage = packageName
         if (pendingTick == null) postTick(0L)
     }
@@ -43,6 +47,10 @@ internal class AutoFollowController(
     }
 
     private fun followOneStep() {
+        if (!isAutoScrollEnabled()) {
+            requestedPackage = null
+            return
+        }
         val packageName = requestedPackage ?: return
         val root = obtainLargestAppWindow(packageName) ?: run {
             requestedPackage = null
@@ -185,7 +193,7 @@ internal class AutoFollowController(
     }
 
     private companion object {
-        const val FOLLOW_INTERVAL_MS = 100L
+        const val FOLLOW_INTERVAL_MS = 400L
         const val MAX_NODES = 2500
         val ALLOWED_PACKAGES = setOf("com.openai.chatgpt", "com.android.chrome")
     }

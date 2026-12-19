@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -40,12 +42,13 @@ class ShouterAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
         val packageName = event?.packageName?.toString()
-        autoFollow.onAccessibilityEvent(packageName)
+        if (isShouterEnabled()) autoFollow.onAccessibilityEvent(packageName) else autoFollow.cancel()
         status.edit()
             .putLong(ShouterState.LAST_SCAN, now)
             .putLong(ShouterState.SCAN_COUNT, status.getLong(ShouterState.SCAN_COUNT, 0L) + 1L)
             .putString(ShouterState.LAST_EVENT_APP, packageName ?: "Unknown")
             .apply()
+        if (!isShouterEnabled()) return
         windows.orEmpty().forEach(::inspectWindow)
     }
 
@@ -58,6 +61,9 @@ class ShouterAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    private fun isShouterEnabled(): Boolean =
+        status.getBoolean(ShouterState.SHOUTER_ENABLED, true)
+
     private fun inspectWindow(window: AccessibilityWindowInfo) {
         val root = window.root ?: return
         val packageName = root.packageName?.toString() ?: return
@@ -68,6 +74,11 @@ class ShouterAccessibilityService : AccessibilityService() {
             "com.android.chrome" -> status.edit().putLong(ShouterState.GPT_WEB_SEEN, now).apply()
         }
         ShouterUiInspector.capture(this, root, packageName, window.id)
+        if (ContextWindowRecovery.checkAndOpenNewChat(this, root, packageName, window.id) {
+                scheduleContextRecovery(profile, window.id)
+            }) {
+            return
+        }
 
         profile.findCommands(root).forEach { command ->
             if (command.id in handledIds) {
@@ -78,6 +89,70 @@ class ShouterAccessibilityService : AccessibilityService() {
                 recordDetected(command, packageName)
                 processCommand(command, profile, window.id)
             }
+        }
+    }
+
+    /**
+     * After GPT rejects the activation because the conversation is full,
+     * open a new chat, wait three seconds, then repeat the same activation.
+     * The normal command and Send path remains unchanged.
+     */
+    private fun scheduleContextRecovery(profile: AppProfile, windowId: Int) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            attemptContextRecovery(profile, windowId, 0)
+        }, 3_000L)
+    }
+
+    /** Wait for ChatGPT's continuation banner before sending anything. */
+    private fun attemptContextRecovery(profile: AppProfile, windowId: Int, retry: Int) {
+        if (activeInstance !== this || !isShouterEnabled()) return
+        val root = findTargetWindow(windowId, profile.packageName)
+        if (root == null) {
+            retryContextRecovery(profile, windowId, retry, "New Chat window not available yet")
+            return
+        }
+
+        if (!ContextWindowRecovery.isContinuationChat(root)) {
+            root.recycle()
+            retryContextRecovery(profile, windowId, retry, "Waiting for 'Continued from your past chat' banner")
+            return
+        }
+
+        try {
+            ShouterDiagnostics.record(this, "CONTEXT", "Continuation banner confirmed; retrying activation")
+            when (profile.sendActivation(root, this, windowId)) {
+                ActivationResult.SENT -> {
+                    ShouterDiagnostics.record(this, "ACTION", "Recovery Send click accepted by Android UI")
+                    recordAction("Context recovery Send click accepted")
+                }
+                ActivationResult.FAILED -> {
+                    ShouterDiagnostics.record(this, "FAILURE", "Activation retry failed after continuation banner")
+                    recordAction("Context recovery failed during retry")
+                }
+                ActivationResult.PENDING -> {
+                    ShouterDiagnostics.record(this, "ACTION", "Recovery activation inserted; Chrome Send check scheduled")
+                    recordAction("Context recovery waiting for Chrome Send check")
+                }
+            }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun retryContextRecovery(
+        profile: AppProfile,
+        windowId: Int,
+        retry: Int,
+        reason: String
+    ) {
+        if (retry < 20) {
+            if (retry == 0) ShouterDiagnostics.record(this, "CONTEXT", reason)
+            Handler(Looper.getMainLooper()).postDelayed({
+                attemptContextRecovery(profile, windowId, retry + 1)
+            }, 250L)
+        } else {
+            ShouterDiagnostics.record(this, "FAILURE", "Continuation banner was not found; activation was not sent")
+            recordAction("Context recovery stopped: new chat not confirmed")
         }
     }
 
@@ -168,10 +243,13 @@ class ShouterAccessibilityService : AccessibilityService() {
                 NotificationChannel(channelId, "Shouter", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
+        val receivedAt = System.currentTimeMillis()
         val notification = Notification.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Shouter")
             .setContentText(message)
+            .setWhen(receivedAt)
+            .setShowWhen(true)
             .setAutoCancel(true)
             .build()
         manager.notify(commandId.hashCode(), notification)

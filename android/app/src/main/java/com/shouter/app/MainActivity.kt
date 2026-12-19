@@ -2,19 +2,23 @@ package com.shouter.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.text.DateFormat
@@ -49,11 +53,37 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 16)
         }
         diagnosticsView = TextView(this).apply { textSize = 13f; setPadding(0, 8, 0, 16) }
+        val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)
+        val shouterSwitch = Switch(this).apply {
+            text = "Shouter"
+            isChecked = prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(ShouterState.SHOUTER_ENABLED, checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Shouter ON" else "Shouter OFF", Toast.LENGTH_SHORT).show()
+                renderStatus()
+            }
+        }
+        val autoScrollSwitch = Switch(this).apply {
+            text = "Auto-scroll"
+            isChecked = prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(ShouterState.AUTO_SCROLL_ENABLED, checked).apply()
+                Toast.makeText(this@MainActivity, if (checked) "Auto-scroll ON" else "Auto-scroll OFF", Toast.LENGTH_SHORT).show()
+            }
+        }
         val enable = Button(this).apply {
             text = "Enable / check Accessibility"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
+        }
+        val batteryButton = Button(this).apply {
+            text = "Allow unrestricted battery"
+            setOnClickListener { requestBatteryExemption() }
+        }
+        val samsungNeverSleep = Button(this).apply {
+            text = "Samsung: Never sleeping apps"
+            setOnClickListener { showSamsungNeverSleepingHelp() }
         }
         val testPrompt = Button(this).apply {
             text = "Copy monitoring test prompt"
@@ -102,7 +132,11 @@ class MainActivity : Activity() {
             addView(title)
             addView(statusView)
             addView(detailView)
+            addView(shouterSwitch)
+            addView(autoScrollSwitch)
             addView(enable)
+            addView(batteryButton)
+            addView(samsungNeverSleep)
             addView(testPrompt)
             addView(copyDiagnostics)
             addView(copyUiInspection)
@@ -113,6 +147,42 @@ class MainActivity : Activity() {
             addView(diagnosticsView)
         }
         setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    private fun requestBatteryExemption() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, "Battery optimization is already disabled for Shouter.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    private fun showSamsungNeverSleepingHelp() {
+        AlertDialog.Builder(this)
+            .setTitle("Add Shouter to Never sleeping apps")
+            .setMessage(
+                "In Samsung Device Care, open Battery > Background usage limits > Never sleeping apps. " +
+                    "Tap +, select Shouter, then tap Add. This Samsung list must be changed manually."
+            )
+            .setPositiveButton("Open Device Care") { _, _ ->
+                val deviceCare = packageManager.getLaunchIntentForPackage("com.samsung.android.lool")
+                if (deviceCare != null) {
+                    startActivity(deviceCare)
+                } else {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     override fun onResume() {
@@ -169,10 +239,15 @@ class MainActivity : Activity() {
         val action = prefs.getString(ShouterState.LAST_ACTION, "No action yet")
         val events = prefs.getLong(ShouterState.SCAN_COUNT, 0L)
         val detections = prefs.getLong(ShouterState.COMMAND_COUNT, 0L)
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val batteryUnrestricted = powerManager.isIgnoringBatteryOptimizations(packageName)
 
         statusView.text = buildString {
             appendLine("Accessibility permission: " + if (enabled) "ENABLED" else "DISABLED")
             appendLine("Monitoring service: " + if (running) "RUNNING" else "NOT RUNNING")
+            appendLine("Battery optimization: " + if (batteryUnrestricted) "UNRESTRICTED" else "RESTRICTED")
+            appendLine("Shouter: " + if (prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) "ON" else "OFF")
+            appendLine("Auto-scroll: " + if (prefs.getBoolean(ShouterState.AUTO_SCROLL_ENABLED, true)) "ON" else "OFF")
             appendLine("GPT Android: " + seenLabel(androidSeen))
             append("GPT Web (Chrome): " + seenLabel(webSeen))
         }
@@ -193,6 +268,8 @@ class MainActivity : Activity() {
         appendLine("SHOUTER DIAGNOSTICS")
         appendLine("Accessibility enabled: " + isShouterAccessibilityEnabled())
         val prefs = getSharedPreferences(ShouterState.PREFS, MODE_PRIVATE)
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        appendLine("Battery optimization ignored: " + powerManager.isIgnoringBatteryOptimizations(packageName))
         appendLine("Service running: " + prefs.getBoolean(ShouterState.SERVICE_RUNNING, false))
         appendLine("Accessibility events: " + prefs.getLong(ShouterState.SCAN_COUNT, 0L))
         appendLine("Commands detected: " + prefs.getLong(ShouterState.COMMAND_COUNT, 0L))
