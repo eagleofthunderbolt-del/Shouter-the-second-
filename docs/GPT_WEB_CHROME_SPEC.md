@@ -1,41 +1,16 @@
-# GPT Web in Chrome Integration Specification
+# GPT Web Profile in Android Chrome
 
-## Target
+Target: ChatGPT website opened in Google Chrome on Android, package `com.android.chrome`.
 
-ChatGPT opened in Google Chrome. This integration is a Chrome extension and is separate from the native ChatGPT Android integration.
+This is an Android Accessibility profile, not a Chrome extension. It runs inside the same Shouter Accessibility Service as the native ChatGPT profile.
 
-## Responsibilities
+Initial behavior:
+- Read accessible text exposed by Chrome's active window.
+- Parse visible Shouter command lines.
+- Locate the ChatGPT webpage composer.
+- Set its text to `Wake up and read`.
+- Locate and activate the webpage Send control.
 
-1. Observe the ChatGPT Web conversation in the Chrome page.
-2. Find command text in the conversation.
-3. Extract the complete command line, including its ID.
-4. Pass the command to the shared CommandParser and OccurrenceHandler.
-5. Carry out ActionController requests using the ChatGPT Web composer.
-6. Report whether the requested UI action was carried out.
+The current profile uses generic accessibility-tree matching. Chrome may expose webpage content and controls differently from the native ChatGPT app. This profile is not yet verified and must be tested on the target tablet.
 
-## Command handling
-
-The integration must preserve the command ID exactly. It must not create a replacement ID when the same command is observed again.
-
-A separate command with a new ID must be passed through even if its command text and message match an earlier command.
-
-## Sending the activation message
-
-When requested by the ActionController:
-
-1. Put the exact text `Wake up and read` into the ChatGPT Web composer.
-2. Send it.
-
-## Notifications and OFF behavior
-
-The shared ActionController determines when a notification is required and when Shouter must turn OFF. The Chrome extension provides the browser-specific composer operation and communicates the action result to Shouter.
-
-## Scope
-
-- Target ChatGPT Web in Google Chrome.
-- Do not add support for unrelated browsers or AI websites.
-- Do not add response-completion detection as a prerequisite.
-
-## Verification still required
-
-The specification is not proof of working behavior. The extension must be exercised against ChatGPT Web in Chrome on the owner's tablet to establish that command text and IDs can be observed and that composer insertion and sending work.
+A command found in Chrome must be acted on in Chrome, never in the native ChatGPT app.
