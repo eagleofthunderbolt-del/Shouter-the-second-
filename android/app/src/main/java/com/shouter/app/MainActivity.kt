@@ -117,6 +117,19 @@ class MainActivity : Activity() {
         statusCard.addView(detailView, matchWrap().apply { topMargin = dp(14) })
         content.addView(statusCard, matchWrap().apply { bottomMargin = dp(16) })
 
+        val browserCard = card()
+        browserCard.addView(text("INTERNAL BROWSER", 11f, palette.accent, true).apply {
+            letterSpacing = 0.12f
+        }, matchWrap())
+        browserCard.addView(text(
+            "Independent website sessions with built-in page understanding and Shouter automation.",
+            13f, palette.muted
+        ).apply { setPadding(0, dp(5), 0, dp(10)) }, matchWrap())
+        addButton(browserCard, "Open browser workspace", true) {
+            startActivity(Intent(this, BrowserManagerActivity::class.java))
+        }
+        content.addView(browserCard, matchWrap().apply { bottomMargin = dp(16) })
+
         val controlsCard = card()
         controlsCard.addView(text("CONTROLS", 11f, palette.accent, true).apply {
             letterSpacing = 0.12f
