@@ -129,8 +129,49 @@ class BrowserManagerActivity : Activity() {
     }
 
     private fun addBrowser() {
+        val sites = AiChatbotCatalog.sites
+        val choices = (sites.map { "${it.name}  ·  ${it.description}" } + "Custom website…").toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choose an AI chatbot")
+            .setItems(choices) { _, which ->
+                if (which == sites.size) {
+                    addCustomWebsite()
+                } else {
+                    val site = sites[which]
+                    createAndOpen(site.name, site.url)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun addCustomWebsite() {
+        val field = EditText(this).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://example.com"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add custom website")
+            .setMessage("Enter the chatbot website address. Shouter will create a separate login session for it.")
+            .setView(field)
+            .setPositiveButton("Open website") { _, _ ->
+                try {
+                    val url = BrowserProfileRepository.normalizeWebUrl(field.text.toString())
+                    val host = android.net.Uri.parse(url).host.orEmpty().removePrefix("www.")
+                    val label = host.ifBlank { "Custom website" }
+                    createAndOpen(label, url)
+                } catch (error: Exception) {
+                    Toast.makeText(this, error.message ?: "Enter a valid website address.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createAndOpen(label: String, url: String) {
         try {
-            val profile = BrowserProfileRepository.create(this)
+            val profile = BrowserProfileRepository.create(this, label, url)
             open(profile)
         } catch (error: Exception) {
             Toast.makeText(this, error.message ?: "Could not create browser profile.", Toast.LENGTH_LONG).show()
