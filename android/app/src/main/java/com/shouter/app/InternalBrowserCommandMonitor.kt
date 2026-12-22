@@ -61,8 +61,8 @@ internal class InternalBrowserCommandMonitor(
                 activateComposer(command.id, page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_BUT_CONTINUE -> {
-                if (markNotified(command.id)) notifyOwner(command.id, command.message.orEmpty())
-                activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
+                notifyOwnerOnce(command.id, command.message.orEmpty())
+                activateComposer(command.id, page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_OWNER -> {
                 notifyOwnerOnce(command.id, command.message.orEmpty())
