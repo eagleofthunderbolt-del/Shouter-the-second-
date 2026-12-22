@@ -37,7 +37,7 @@ InternalBrowserCommandMonitor polls the local page model for Shouter command lin
 
 - Expanded panels are currently stacked vertically in the workspace; arbitrary side-by-side resizing is not implemented.
 - There is no software maximum for saved profiles or expanded panels. Each expanded panel owns a WebView, so device memory remains the practical constraint.
-- Collapsing a panel saves its current URL, best-effort flushes that profile's cookies, stops its command monitor, and destroys the WebView.
+- Collapsing a panel saves its current URL, stops its command monitor, and destroys the WebView. Cleanup deliberately avoids calling `WebViewCompat.getProfile()`: AndroidX documents that `ProfileStore.deleteProfile()` rejects profiles explicitly loaded through `getProfile()` or `getOrCreateProfile()`. WebView profile storage remains provider-managed.
 - Opening **Manage** first collapses every expanded panel. This releases WebViews before the manager attempts to delete a named profile.
 - If Android reports that a WebView renderer has exited, Shouter discards that WebView without querying or pausing the dead renderer. The last URL saved during navigation remains available when the user reopens the panel.
 - The workspace starts command monitoring when a panel expands, including panels added while the workspace is already resumed. Activity resume also restarts monitors idempotently.
