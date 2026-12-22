@@ -442,6 +442,31 @@ class BrowserWorkspaceActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The manager can add, rename, or remove profiles while this Activity
+        // remains on the back stack. Reconcile its cards with persisted profiles
+        // before resuming monitors, otherwise a deleted profile can reappear.
+        val currentProfiles = BrowserProfileRepository.profiles(this)
+        val currentIds = currentProfiles.mapTo(mutableSetOf()) { it.id }
+        panels.keys.toList().filterNot { it in currentIds }.forEach { id ->
+            panels.remove(id)?.let { panel ->
+                panel.monitor?.stop()
+                panel.card.parent?.let { parent ->
+                    (parent as? android.view.ViewGroup)?.removeView(panel.card)
+                }
+                expandedOrder.remove(id)
+            }
+        }
+        currentProfiles.forEach { profile ->
+            val existing = panels[profile.id]
+            if (existing == null) {
+                addPanel(profile)
+            } else {
+                existing.profile = profile
+                (existing.card.getChildAt(0) as? LinearLayout)
+                    ?.let { header -> (header.getChildAt(0) as? TextView)?.text = profile.label }
+            }
+        }
+        updateEmptyState()
         expandedOrder.toList().forEach { id ->
             panels[id]?.let { it.webView?.onResume(); it.monitor?.start() }
         }
