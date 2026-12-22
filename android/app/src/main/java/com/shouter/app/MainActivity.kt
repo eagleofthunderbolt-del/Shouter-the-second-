@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         }
         val screenWidth = resources.displayMetrics.widthPixels
         val contentWidth = minOf(screenWidth - dp(28), dp(760))
-        scroll.addView(content, ScrollView.LayoutParams(contentWidth, ScrollView.LayoutParams.WRAP_CONTENT))
+        scroll.addView(content, LinearLayout.LayoutParams(contentWidth, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(-1, -1))
         setContentView(root)
 
