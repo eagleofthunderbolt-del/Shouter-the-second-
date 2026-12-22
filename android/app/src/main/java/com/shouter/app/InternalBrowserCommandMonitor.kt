@@ -65,7 +65,7 @@ internal class InternalBrowserCommandMonitor(
                 activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_OWNER -> {
-                if (markNotified(command.id)) notifyOwner(command.id, command.message.orEmpty())
+                notifyOwnerOnce(command.id, command.message.orEmpty())
                 prefs.edit().putBoolean(ShouterState.SHOUTER_ENABLED, false).apply()
                 finishAttempt(command.id, true)
                 onStatus("Owner notified. Shouter automation is OFF.")
@@ -194,6 +194,17 @@ internal class InternalBrowserCommandMonitor(
             )
             .putString(HANDLED_IDS_KEY, handled.takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
             .apply()
+    }
+
+    private fun notifyOwnerOnce(id: String, message: String) {
+        val alreadyNotified = synchronized(HANDLED_LOCK) {
+            id in readIds(NOTIFIED_IDS_KEY)
+        }
+        if (alreadyNotified) return
+        // Notification IDs are stable, so a process restart between notify and
+        // persistence replaces the same notification rather than duplicating it.
+        notifyOwner(id, message)
+        markNotified(id)
     }
 
     private fun markNotified(id: String): Boolean = synchronized(HANDLED_LOCK) {
