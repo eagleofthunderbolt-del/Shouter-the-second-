@@ -336,11 +336,9 @@ class BrowserWorkspaceActivity : Activity() {
         val entered = panel.address?.text?.toString()?.trim()
         val url = current?.takeIf(String::isNotBlank) ?: entered
         if (!url.isNullOrBlank()) BrowserProfileRepository.saveLastUrl(this, panel.profile.id, url)
-        try {
-            panel.webView?.let { WebViewCompat.getProfile(it).cookieManager.flush() }
-        } catch (_: Exception) {
-            // Profile storage is provider-managed; flush is best-effort.
-        }
+        // Do not call WebViewCompat.getProfile() here. ProfileStore.deleteProfile()
+        // rejects profiles explicitly loaded through getProfile/getOrCreateProfile.
+        // WebView's profile storage remains provider-managed as the WebView is destroyed.
     }
 
     private fun navigate(panel: Panel) {
