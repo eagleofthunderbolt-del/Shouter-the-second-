@@ -1,6 +1,7 @@
 package com.shouter.app
 
 import android.content.Context
+import android.net.Uri
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import java.util.UUID
@@ -10,6 +11,25 @@ internal data class BrowserProfile(
     val label: String,
     val lastUrl: String
 )
+
+internal data class AiChatbotSite(val name: String, val url: String, val description: String)
+
+internal object AiChatbotCatalog {
+    val sites = listOf(
+        AiChatbotSite("ChatGPT", "https://chatgpt.com", "OpenAI"),
+        AiChatbotSite("Claude", "https://claude.ai", "Anthropic"),
+        AiChatbotSite("Gemini", "https://gemini.google.com", "Google"),
+        AiChatbotSite("Microsoft Copilot", "https://copilot.microsoft.com", "Microsoft"),
+        AiChatbotSite("DeepSeek", "https://chat.deepseek.com", "DeepSeek"),
+        AiChatbotSite("Perplexity", "https://www.perplexity.ai", "AI search and answers"),
+        AiChatbotSite("Grok", "https://grok.com", "xAI"),
+        AiChatbotSite("Mistral Le Chat", "https://chat.mistral.ai", "Mistral AI"),
+        AiChatbotSite("Qwen", "https://chat.qwen.ai", "Alibaba"),
+        AiChatbotSite("Kimi", "https://www.kimi.com", "Moonshot AI"),
+        AiChatbotSite("Meta AI", "https://www.meta.ai", "Meta"),
+        AiChatbotSite("Poe", "https://poe.com", "Multiple AI models")
+    )
+}
 
 /**
  * Stores Shouter's profile metadata. Website data itself belongs to the
@@ -35,21 +55,37 @@ internal object BrowserProfileRepository {
     fun find(context: Context, id: String): BrowserProfile? =
         profiles(context).firstOrNull { it.id == id }
 
-    fun create(context: Context): BrowserProfile {
+    fun create(context: Context, label: String? = null, initialUrl: String = ""): BrowserProfile {
         check(supportsIsolatedProfiles()) {
             "This Android System WebView does not support isolated browser profiles. Update Android System WebView and try again."
         }
+        val safeUrl = if (initialUrl.isBlank()) "" else normalizeWebUrl(initialUrl)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val ids = readIds(prefs).toMutableList()
         val id = UUID.randomUUID().toString()
-        val profile = BrowserProfile(id, "Browser ${ids.size + 1}", "")
+        val safeLabel = label?.trim()?.take(40)?.takeIf(String::isNotEmpty)
+            ?: "Browser ${ids.size + 1}"
+        val profile = BrowserProfile(id, safeLabel, safeUrl)
         ids.add(id)
         prefs.edit()
             .putString(IDS_KEY, ids.joinToString(","))
             .putString(LABEL_PREFIX + id, profile.label)
-            .putString(URL_PREFIX + id, "")
+            .putString(URL_PREFIX + id, profile.lastUrl)
             .apply()
         return profile
+    }
+
+    fun normalizeWebUrl(raw: String): String {
+        val entered = raw.trim()
+        require(entered.isNotEmpty()) { "Enter a website address." }
+        val candidate = if ("://" in entered) entered else "https://$entered"
+        val uri = Uri.parse(candidate)
+        require(uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) {
+            "Only HTTP and HTTPS website addresses are supported."
+        }
+        require(!uri.host.isNullOrBlank()) { "Enter a valid website address, such as https://example.com." }
+        require(candidate.length <= 4096) { "Website address is too long." }
+        return candidate
     }
 
     fun rename(context: Context, id: String, label: String) {
