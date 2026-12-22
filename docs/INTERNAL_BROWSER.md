@@ -32,3 +32,14 @@ InternalBrowserCommandMonitor polls the local page model for Shouter command lin
 - DOM inspection cannot see content rendered only into canvas, browser chrome, or inaccessible cross-origin frame internals.
 - The page model is local to the device; it is not uploaded to a remote service.
 - Device testing is required on the Galaxy Tab SM-T505N, including same-site multi-account isolation, login persistence after force-stop/relaunch, and command handling on supported AI sites.
+
+## Workspace and lifecycle behavior
+
+- Expanded panels are currently stacked vertically in the workspace; arbitrary side-by-side resizing is not implemented.
+- There is no software maximum for saved profiles or expanded panels. Each expanded panel owns a WebView, so device memory remains the practical constraint.
+- Collapsing a panel saves its current URL, best-effort flushes that profile's cookies, stops its command monitor, and destroys the WebView.
+- Opening **Manage** first collapses every expanded panel. This releases WebViews before the manager attempts to delete a named profile.
+- If Android reports that a WebView renderer has exited, Shouter discards that WebView without querying or pausing the dead renderer. The last URL saved during navigation remains available when the user reopens the panel.
+- The workspace starts command monitoring when a panel expands, including panels added while the workspace is already resumed. Activity resume also restarts monitors idempotently.
+
+The current page snapshot is intentionally bounded: up to 120 visible controls and 16,000 characters of visible page text. This is a practical limit on each inspection, not a limit on the number of browser profiles or panels.
