@@ -310,22 +310,82 @@ class BrowserWorkspaceActivity : Activity() {
                 Toast.makeText(this, "Page model is not available yet.", Toast.LENGTH_SHORT).show()
                 return@inspect
             }
-            val report = buildString {
-                appendLine("TITLE: ${model.title}")
-                appendLine("URL: ${model.url}")
-                appendLine()
-                appendLine("VISIBLE PAGE TEXT")
-                appendLine(model.visibleText.take(4000).ifBlank { "(No visible text)" })
-                appendLine()
-                appendLine("INTERACTIVE ELEMENTS (${model.controls.size})")
-                model.controls.take(25).forEach { control ->
-                    val label = control.label.ifBlank { control.placeholder }.ifBlank { "(unlabelled)" }
-                    appendLine("${control.tag} · $label · ${control.selector}")
+
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(12), dp(16), dp(16))
+            }
+            page.addView(text(model.title.ifBlank { model.url }, 18f, textColor, true), matchWrap())
+            page.addView(text(model.url, 11f, mutedColor), matchWrap().apply { topMargin = dp(4) })
+            page.addView(text("PAGE CONTENT", 10f, accentColor, true), matchWrap().apply { topMargin = dp(16) })
+            page.addView(text(
+                model.visibleText.take(1800).ifBlank { "No readable page text was found." },
+                12f, mutedColor
+            ), matchWrap().apply { topMargin = dp(5) })
+            page.addView(text("INTERACTIVE ELEMENTS · ${model.controls.size}", 10f, accentColor, true),
+                matchWrap().apply { topMargin = dp(18); bottomMargin = dp(8) })
+
+            if (model.controls.isEmpty()) {
+                page.addView(text("No visible buttons, links or input fields were detected.", 12f, mutedColor), matchWrap())
+            } else {
+                model.controls.forEachIndexed { index, control ->
+                    val label = control.label.ifBlank { control.placeholder }
+                        .ifBlank { "${control.tag.uppercase()} element ${index + 1}" }
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(5), 0, dp(5))
+                    }
+                    row.addView(text(label.take(90), 12f, textColor), LinearLayout.LayoutParams(0, -2, 1f))
+                    val actionLabel = if (control.editable) "Fill" else "Click"
+                    val action = actionButton(actionLabel, control.enabled) {
+                        if (!control.enabled) {
+                            Toast.makeText(this, "This page element is disabled.", Toast.LENGTH_SHORT).show()
+                        } else if (control.editable) {
+                            val field = EditText(this).apply {
+                                setSingleLine(false)
+                                hint = control.placeholder.ifBlank { "Text to enter" }
+                                setTextColor(textColor)
+                            }
+                            AlertDialog.Builder(this)
+                                .setTitle("Enter text")
+                                .setView(field)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Insert") { _, _ ->
+                                    BrowserAutomationEngine.enterText(webView, control.selector, field.text.toString()) { inserted ->
+                                        Toast.makeText(
+                                            this,
+                                            if (inserted) "Text inserted into page." else "Could not insert text.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                                .show()
+                        } else {
+                            BrowserAutomationEngine.click(webView, control.selector) { clicked ->
+                                Toast.makeText(
+                                    this,
+                                    if (clicked) "Page element activated." else "Could not activate page element.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                    row.addView(action, LinearLayout.LayoutParams(dp(76), dp(38)).apply { leftMargin = dp(8) })
+                    page.addView(row, matchWrap())
+                    page.addView(android.view.View(this).apply {
+                        setBackgroundColor(borderColor)
+                    }, LinearLayout.LayoutParams(-1, dp(1)))
                 }
             }
+
+            val scroll = ScrollView(this).apply {
+                addView(page)
+                isFillViewport = false
+            }
             AlertDialog.Builder(this)
-                .setTitle("${panel.profile.label} · page model")
-                .setMessage(report)
+                .setTitle("${panel.profile.label} · page interpreter")
+                .setView(scroll)
                 .setPositiveButton("Close", null)
                 .show()
         }
