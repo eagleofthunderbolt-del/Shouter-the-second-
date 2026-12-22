@@ -40,7 +40,7 @@ class BrowserWorkspaceActivity : Activity() {
     private val panels = linkedMapOf<String, Panel>()
     private val expandedOrder = mutableListOf<String>()
 
-    private inner class Panel(val profile: BrowserProfile) {
+    private inner class Panel(var profile: BrowserProfile) {
         lateinit var card: LinearLayout
         lateinit var body: LinearLayout
         lateinit var toggle: Button
@@ -157,6 +157,7 @@ class BrowserWorkspaceActivity : Activity() {
 
     private fun expandPanel(panel: Panel) {
         if (panel.expanded) return
+        panel.profile = BrowserProfileRepository.find(this, panel.profile.id) ?: panel.profile
         if (expandedOrder.size >= MAX_ACTIVE_PANELS) {
             expandedOrder.firstOrNull()?.let(panels::get)?.let(::collapsePanel)
         }
