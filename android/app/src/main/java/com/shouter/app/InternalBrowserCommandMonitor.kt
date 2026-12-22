@@ -117,7 +117,18 @@ internal class InternalBrowserCommandMonitor(
 
     private fun attemptSend(commandId: String, expectedUrl: String, completion: (Boolean) -> Unit) {
         BrowserAutomationEngine.inspect(webView) { refreshed ->
-            if (!active || refreshed == null || refreshed.url != expectedUrl) {
+            if (!active) {
+                // Activity pause is not evidence that the pending composer text vanished.
+                // Keep the URL marker so the next active poll retries Send without reinserting.
+                completion(false)
+                return@inspect
+            }
+            if (refreshed == null) {
+                onStatus("Page inspection is temporarily unavailable. Will retry Send detection.")
+                completion(false)
+                return@inspect
+            }
+            if (refreshed.url != expectedUrl) {
                 clearPendingSend(commandId)
                 onStatus("Page changed before Send could be confirmed. Will retry.")
                 completion(false)
