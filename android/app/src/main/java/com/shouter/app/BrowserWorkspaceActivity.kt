@@ -23,7 +23,7 @@ import androidx.webkit.WebViewFeature
 
 /**
  * Multi-panel workspace for isolated browser profiles.
- * Saved profiles are unlimited; at most two WebViews are live simultaneously.
+ * Saved profiles and expanded browser panels are not artificially capped.
  * Collapsing a panel destroys its WebView but retains its named WebKit data.
  */
 class BrowserWorkspaceActivity : Activity() {
@@ -87,7 +87,7 @@ class BrowserWorkspaceActivity : Activity() {
         content.addView(text("SHOUTER BROWSER WORKSPACE", 11f, accentColor, true), matchWrap())
         content.addView(text("Your browser panels", 27f, textColor, true), matchWrap().apply { topMargin = dp(5) })
         content.addView(text(
-            "Each panel has its own login session. Add as many profiles as you need; up to two pages stay active together to protect tablet memory.",
+            "Each panel has its own login session. Add and open as many browser profiles as you need.",
             13f, mutedColor
         ), matchWrap().apply { topMargin = dp(5); bottomMargin = dp(12) })
 
@@ -144,7 +144,7 @@ class BrowserWorkspaceActivity : Activity() {
             addPanel(profile)
             updateEmptyState()
             panels[profile.id]?.let(::expandPanel)
-            Toast.makeText(this, "Created \${profile.label}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Created ${profile.label}", Toast.LENGTH_SHORT).show()
         } catch (error: Exception) {
             Toast.makeText(this, error.message ?: "Could not create browser.", Toast.LENGTH_LONG).show()
         }
@@ -232,7 +232,7 @@ class BrowserWorkspaceActivity : Activity() {
                     BrowserProfileRepository.saveLastUrl(this@BrowserWorkspaceActivity, panel.profile.id, url)
                 }
                 BrowserAutomationEngine.inspect(webView) { model ->
-                    if (panel.webView === webView && model != null) status.text = "Understood · \${model.controls.size} controls"
+                    if (panel.webView === webView && model != null) status.text = "Understood · ${model.controls.size} controls"
                     else if (panel.webView === webView) status.text = "Page loaded · interpretation unavailable"
                 }
             }
@@ -311,20 +311,20 @@ class BrowserWorkspaceActivity : Activity() {
                 return@inspect
             }
             val report = buildString {
-                appendLine("TITLE: \${model.title}")
-                appendLine("URL: \${model.url}")
+                appendLine("TITLE: ${model.title}")
+                appendLine("URL: ${model.url}")
                 appendLine()
                 appendLine("VISIBLE PAGE TEXT")
                 appendLine(model.visibleText.take(4000).ifBlank { "(No visible text)" })
                 appendLine()
-                appendLine("INTERACTIVE ELEMENTS (\${model.controls.size})")
+                appendLine("INTERACTIVE ELEMENTS (${model.controls.size})")
                 model.controls.take(25).forEach { control ->
                     val label = control.label.ifBlank { control.placeholder }.ifBlank { "(unlabelled)" }
-                    appendLine("\${control.tag} · $label · \${control.selector}")
+                    appendLine("${control.tag} · $label · ${control.selector}")
                 }
             }
             AlertDialog.Builder(this)
-                .setTitle("\${panel.profile.label} · page model")
+                .setTitle("${panel.profile.label} · page model")
                 .setMessage(report)
                 .setPositiveButton("Close", null)
                 .show()
