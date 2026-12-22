@@ -16,8 +16,8 @@ android {
         applicationId = "com.shouter.app"
         minSdk = 26
         targetSdk = 32
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 9
+        versionName = "0.9.0"
     }
 
     signingConfigs {
@@ -44,4 +44,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("androidx.webkit:webkit:1.9.0")
 }

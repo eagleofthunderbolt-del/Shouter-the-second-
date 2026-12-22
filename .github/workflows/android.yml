@@ -54,6 +54,7 @@ jobs:
         env:
           SHOUTER_KEYSTORE_PASSWORD: ${{ secrets.SHOUTER_KEYSTORE_PASSWORD }}
           SHOUTER_KEY_ALIAS: ${{ secrets.SHOUTER_KEY_ALIAS }}
+          SHOUTER_KEY_PASSWORD: ${{ secrets.SHOUTER_KEY_PASSWORD }}
         run: gradle -p android :app:assembleRelease
       - name: Upload permanently signed APK
         if: steps.signing_check.outputs.available == 'true'

@@ -1,10 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:allowBackup="false"
         android:label="Shouter"
         android:theme="@style/Theme.Shouter.Light">
+        <activity
+            android:name=".BrowserWorkspaceActivity"
+            android:exported="false" />
+        <activity
+            android:name=".BrowserManagerActivity"
+            android:exported="false" />
+        <activity
+            android:name=".InternalBrowserActivity"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
