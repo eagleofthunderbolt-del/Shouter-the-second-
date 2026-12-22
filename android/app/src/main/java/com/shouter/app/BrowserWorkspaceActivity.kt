@@ -246,7 +246,7 @@ class BrowserWorkspaceActivity : Activity() {
                     // WebView cannot be reused; destroy it and retain the saved URL
                     // so the user can reopen this isolated profile.
                     panel.status?.text = "Browser paused by Android memory recovery."
-                    collapsePanel(panel)
+                    discardCrashedPanel(panel, view ?: panel.webView)
                     Toast.makeText(
                         this@BrowserWorkspaceActivity,
                         "${panel.profile.label} was closed by Android to recover memory. Reopen it to continue.",
@@ -296,6 +296,26 @@ class BrowserWorkspaceActivity : Activity() {
         (webView.parent as? android.view.ViewGroup)?.removeView(webView)
         webView.stopLoading()
         webView.destroy()
+        panel.body.removeAllViews()
+        panel.webView = null
+        panel.address = null
+        panel.status = null
+        panel.expanded = false
+        panel.toggle.text = "Open"
+        expandedOrder.remove(panel.profile.id)
+    }
+
+    /**
+     * A renderer that has reported onRenderProcessGone is no longer safe to
+     * query or pause. Its last URL was persisted in onPageStarted, so detach
+     * and destroy it directly without touching WebView state again.
+     */
+    private fun discardCrashedPanel(panel: Panel, crashedView: WebView?) {
+        panel.monitor?.stop()
+        panel.monitor = null
+        val target = crashedView ?: panel.webView
+        (target?.parent as? android.view.ViewGroup)?.removeView(target)
+        target?.destroy()
         panel.body.removeAllViews()
         panel.webView = null
         panel.address = null
