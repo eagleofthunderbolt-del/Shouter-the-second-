@@ -58,7 +58,7 @@ internal class InternalBrowserCommandMonitor(
         if (!reserve(command.id)) return
         when (command.type) {
             CommandType.IM_DEACTIVATING -> {
-                activateComposer(command.id, page) { succeeded -> finishAttempt(command.id, succeeded) }
+                activateComposer(commandId = command.id, page = page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_BUT_CONTINUE -> {
                 notifyOwnerOnce(command.id, command.message.orEmpty())
@@ -176,7 +176,7 @@ internal class InternalBrowserCommandMonitor(
             inFlight[id] = now
             prefs.edit().putString(
                 IN_FLIGHT_IDS_KEY,
-                inFlight.entries.takeLast(MAX_REMEMBERED_IDS)
+                inFlight.entries.toList().takeLast(MAX_REMEMBERED_IDS)
                     .joinToString("\n") { "${it.key}|${it.value}" }
             ).apply()
             true
