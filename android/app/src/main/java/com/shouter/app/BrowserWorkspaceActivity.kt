@@ -236,6 +236,27 @@ class BrowserWorkspaceActivity : Activity() {
                     else if (panel.webView === webView) status.text = "Page loaded · interpretation unavailable"
                 }
             }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: android.webkit.RenderProcessGoneDetail?
+            ): Boolean {
+                if (view === panel.webView) {
+                    // Android may reclaim a renderer under memory pressure. A dead
+                    // WebView cannot be reused; destroy it and retain the saved URL
+                    // so the user can reopen this isolated profile.
+                    panel.status?.text = "Browser paused by Android memory recovery."
+                    collapsePanel(panel)
+                    Toast.makeText(
+                        this@BrowserWorkspaceActivity,
+                        "${panel.profile.label} was closed by Android to recover memory. Reopen it to continue.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    view?.destroy()
+                }
+                return true
+            }
         }
 
         panel.body.removeAllViews()
