@@ -58,7 +58,7 @@ internal class InternalBrowserCommandMonitor(
         if (!reserve(command.id)) return
         when (command.type) {
             CommandType.IM_DEACTIVATING -> {
-                activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
+                activateComposer(command.id, page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_BUT_CONTINUE -> {
                 if (markNotified(command.id)) notifyOwner(command.id, command.message.orEmpty())
@@ -74,7 +74,12 @@ internal class InternalBrowserCommandMonitor(
         }
     }
 
-    private fun activateComposer(page: BrowserPageModel, completion: (Boolean) -> Unit) {
+    private fun activateComposer(commandId: String, page: BrowserPageModel, completion: (Boolean) -> Unit) {
+        if (pendingSendUrl(commandId) == page.url) {
+            attemptSend(commandId, page.url, completion)
+            return
+        }
+
         val composerCandidates = page.controls.filter { control ->
             if (!control.enabled || !control.editable) return@filter false
             val description = (control.label + " " + control.placeholder).lowercase()
@@ -98,37 +103,63 @@ internal class InternalBrowserCommandMonitor(
                 completion(false)
                 return@enterText
             }
+            savePendingSend(commandId, page.url)
             handler.postDelayed({
                 if (!active) {
                     completion(false)
                     return@postDelayed
                 }
-                BrowserAutomationEngine.inspect(webView) { refreshed ->
-                    if (!active || refreshed == null || refreshed.url != page.url) {
-                        onStatus("Page changed before Send could be confirmed. Will retry.")
-                        completion(false)
-                        return@inspect
-                    }
-                    val sendCandidates = refreshed.controls.filter { control ->
-                        control.enabled &&
-                            (control.tag == "button" || control.role == "button") &&
-                            control.label.trim().lowercase() in SEND_LABELS
-                    }
-                    if (sendCandidates.size != 1) {
-                        onStatus("Text inserted, but a unique Send control was not identified. Will retry.")
-                        completion(false)
-                        return@inspect
-                    }
-                    BrowserAutomationEngine.click(webView, sendCandidates.single().selector) { clicked ->
-                        onStatus(
-                            if (clicked) "Internal browser Send click dispatched."
-                            else "Internal browser Send click failed. Will retry."
-                        )
-                        completion(clicked)
-                    }
-                }
+                attemptSend(commandId, page.url, completion)
             }, SEND_REFRESH_DELAY_MS)
         }
+    }
+
+    private fun attemptSend(commandId: String, expectedUrl: String, completion: (Boolean) -> Unit) {
+        BrowserAutomationEngine.inspect(webView) { refreshed ->
+            if (!active || refreshed == null || refreshed.url != expectedUrl) {
+                clearPendingSend(commandId)
+                onStatus("Page changed before Send could be confirmed. Will retry.")
+                completion(false)
+                return@inspect
+            }
+            val sendCandidates = refreshed.controls.filter { control ->
+                control.enabled &&
+                    (control.tag == "button" || control.role == "button") &&
+                    control.label.trim().lowercase() in SEND_LABELS
+            }
+            if (sendCandidates.size != 1) {
+                onStatus("Text is ready, but a unique Send control was not identified. Will retry Send detection.")
+                completion(false)
+                return@inspect
+            }
+            BrowserAutomationEngine.click(webView, sendCandidates.single().selector) { clicked ->
+                if (clicked) clearPendingSend(commandId)
+                onStatus(
+                    if (clicked) "Internal browser Send click dispatched."
+                    else "Internal browser Send click failed. Will retry Send detection."
+                )
+                completion(clicked)
+            }
+        }
+    }
+
+    private fun pendingSendUrl(id: String): String? =
+        prefs.getString(PENDING_SEND_URL_PREFIX + id, null)
+
+    private fun savePendingSend(id: String, url: String) = synchronized(HANDLED_LOCK) {
+        val ids = readIds(PENDING_SEND_IDS_KEY).filterNot { it == id } + id
+        prefs.edit()
+            .putString(PENDING_SEND_IDS_KEY, ids.takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
+            .putString(PENDING_SEND_URL_PREFIX + id, url)
+            .apply()
+    }
+
+    private fun clearPendingSend(id: String) = synchronized(HANDLED_LOCK) {
+        val ids = readIds(PENDING_SEND_IDS_KEY).filterNot { it == id }
+        prefs.edit()
+            .putString(PENDING_SEND_IDS_KEY, ids.joinToString("\n"))
+            .remove(PENDING_SEND_URL_PREFIX + id)
+            .apply()
     }
 
     private fun reserve(id: String): Boolean = synchronized(HANDLED_LOCK) {
@@ -220,6 +251,8 @@ internal class InternalBrowserCommandMonitor(
         const val HANDLED_IDS_KEY = "internal_browser_handled_ids"
         const val NOTIFIED_IDS_KEY = "internal_browser_notified_ids"
         const val IN_FLIGHT_IDS_KEY = "internal_browser_in_flight_ids"
+        const val PENDING_SEND_IDS_KEY = "internal_browser_pending_send_ids"
+        const val PENDING_SEND_URL_PREFIX = "internal_browser_pending_send_url_"
         const val IN_FLIGHT_TTL_MS = 30_000L
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
         val HANDLED_LOCK = Any()
