@@ -98,6 +98,12 @@ class BrowserWorkspaceActivity : Activity() {
         actions.addView(actionButton("+ Add browser", true) { addBrowser() },
             LinearLayout.LayoutParams(0, dp(46), 1f))
         actions.addView(actionButton("Manage", false) {
+            // ProfileStore.deleteProfile refuses to delete a profile while any
+            // WebView still owns it. Release this workspace's WebViews before
+            // opening the manager so removing a browser works in one visit.
+            expandedOrder.toList().forEach { id ->
+                panels[id]?.let(::collapsePanel)
+            }
             startActivity(android.content.Intent(this@BrowserWorkspaceActivity, BrowserManagerActivity::class.java))
         }, LinearLayout.LayoutParams(dp(104), dp(46)).apply { leftMargin = dp(8) })
         content.addView(actions, matchWrap().apply { bottomMargin = dp(12) })
