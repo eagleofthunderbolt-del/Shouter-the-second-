@@ -1,13 +1,16 @@
 # Shouter
 
-Shouter is a small Android app that watches supported AI apps for three commands and performs the requested action.
+Shouter is an Android app that lets supported AI conversations trigger three commands. It has two separate automation paths:
 
-## First targets
+- **External apps:** Android Accessibility Service reads supported app windows and uses each app's UI.
+- **Internal browser:** Shouter owns its WebViews, reads website DOM through JavaScript evaluation, and exposes page content and controls as native Shouter UI. It does not use Android accessibility to inspect its own browser panels.
 
-- **GPT Android:** native ChatGPT Android app (com.openai.chatgpt).
-- **GPT Web:** ChatGPT opened in Chrome on Android (com.android.chrome).
+## External app targets
 
-Both are handled by one Android Accessibility Service. There is no Chrome extension in this Android design.
+- **GPT Android:** native ChatGPT Android app (`com.openai.chatgpt`).
+- **GPT Web:** ChatGPT opened in Chrome on Android (`com.android.chrome`).
+
+External app support uses app-specific profiles through one Accessibility Service. The exact controls exposed by each app can change when that app updates. Do not treat internal-browser DOM automation and external-app accessibility automation as the same implementation.
 
 ## Commands
 
@@ -20,16 +23,20 @@ Every separate command must have a fresh UUID v4. The same command keeps the sam
 ```
 
 - **ImDeactivating:** insert and send `Wake up and read` in the app where the command was found.
-- **NotifyButContinue:** notify the user, then insert and send `Wake up and read` in that same app. Shouter remains enabled.
-- **NotifyOwner:** notify the user, then disable Shouter.
+- **NotifyButContinue:** notify the owner, then insert and send `Wake up and read` in that same app. Shouter remains enabled.
+- **NotifyOwner:** notify the owner, then turn Shouter off.
 
-## Simple design
+## Internal browser workspace
 
-- One Android Accessibility Service inspects available app windows, including both split-screen windows when Android exposes them.
-- Two small app profiles identify the supported app and handle its UI.
-- Shared Kotlin code parses commands, checks UUIDs and applies the command rules.
-- The action is sent through the same app profile and originating window that found the command.
-- Each UUID is attempted once per service session. A failed attempt is recorded and is not automatically retried.
+- Starts with zero browser profiles. The user adds profiles when needed.
+- Each browser profile has an isolated AndroidX WebKit named profile, so different profiles can sign into the same site with different accounts.
+- Profile labels and the last visited URL are stored by Shouter; cookies and supported website storage belong to the WebKit profile.
+- The workspace can expand multiple browser panels and has no artificial profile or panel-count cap. Panels are currently arranged vertically. Android may still reclaim WebView renderer memory under system pressure.
+- A panel can be collapsed to release its WebView while retaining its profile's website data and last URL.
+- The **Manage** action collapses active panels before opening profile management, allowing profiles to be removed after their WebViews are released.
+- If the installed Android System WebView does not support multi-profile mode, Shouter blocks the internal browser rather than silently sharing logins.
+
+The internal browser interprets pages through their DOM using `WebView.evaluateJavascript`. It can read visible text and common controls, click controls, fill supported inputs, and scroll. It does not expose a JavaScript-to-native bridge to website code.
 
 ## Build
 
@@ -39,17 +46,18 @@ The Android project is in `android/`. Build a debug APK with:
 gradle -p android :app:assembleDebug
 ```
 
-GitHub Actions builds the debug APK on changes to the Android project and uploads it as an artifact. If the repository signing secrets are configured, it also builds a permanently signed release APK.
+GitHub Actions builds and uploads the debug APK. A permanently signed release APK is produced only when the repository's original release-signing secrets are configured. Preserve the same keystore, key alias, and passwords used for previously installed Shouter builds if the release must update those installations.
 
-## Current implementation limits
+## Verification status
 
-This is an initial Android implementation, not a verified working integration yet.
+A successful CI build proves that the project compiles; it does not prove browser profile isolation, login persistence, website automation, or memory behavior on a physical tablet.
 
-- GPT Android and GPT Web profiles currently share a generic accessibility-tree reader and composer/sender routine.
-- The app-specific selectors have not yet been validated against the actual ChatGPT Android UI or ChatGPT in Chrome on the user's tablet.
-- Chrome's accessibility tree may expose the page differently from the native app.
-- Split-screen window visibility has not yet been verified on the target tablet.
-- Notification permission behavior and real-device interaction still need testing.
-- Handled UUIDs are held in memory while the service process is running. Failed commands are not retried automatically.
+The internal browser still requires real-device testing on the target Galaxy Tab SM-T505N, including:
 
-Do not treat a successful build as proof that either target integration works. Test the actual ChatGPT Android app first, then ChatGPT in Chrome on the target tablet.
+1. Create two profiles and sign into the same website with different accounts.
+2. Close and reopen Shouter and verify both sessions remain separate.
+3. Remove one profile and confirm the other profile remains signed in.
+4. Open multiple panels, exercise commands, and observe memory use and renderer recovery.
+5. Verify command insertion and Send behavior on supported AI websites.
+
+Keep verified external-app behavior isolated from internal-browser changes.
