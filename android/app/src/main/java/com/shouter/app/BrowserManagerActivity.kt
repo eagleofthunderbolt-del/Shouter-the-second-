@@ -151,22 +151,28 @@ class BrowserManagerActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             hint = "https://example.com"
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Add custom website")
             .setMessage("Enter the chatbot website address. Shouter will create a separate login session for it.")
             .setView(field)
-            .setPositiveButton("Open website") { _, _ ->
+            .setPositiveButton("Open website", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 try {
                     val url = BrowserProfileRepository.normalizeWebUrl(field.text.toString())
                     val host = android.net.Uri.parse(url).host.orEmpty().removePrefix("www.")
                     val label = host.ifBlank { "Custom website" }
                     createAndOpen(label, url)
+                    dialog.dismiss()
                 } catch (error: Exception) {
-                    Toast.makeText(this, error.message ?: "Enter a valid website address.", Toast.LENGTH_LONG).show()
+                    field.error = error.message ?: "Enter a valid website address."
+                    field.requestFocus()
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+        dialog.show()
     }
 
     private fun createAndOpen(label: String, url: String) {
