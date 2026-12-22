@@ -10,8 +10,9 @@ import android.os.Looper
 import android.webkit.WebView
 
 /**
- * Watches the page model, not Android accessibility events, for Shouter commands.
- * Each UUID is persisted once across all internal browser profiles.
+ * Watches the page DOM, not Android accessibility events, for Shouter commands.
+ * UUIDs are reserved while an action is running and committed only after success,
+ * so a failed composer/send attempt can be retried by a later poll.
  */
 internal class InternalBrowserCommandMonitor(
     private val context: Context,
@@ -54,23 +55,26 @@ internal class InternalBrowserCommandMonitor(
     }
 
     private fun handle(command: ShouterCommand, page: BrowserPageModel) {
-        if (!markHandled(command.id)) return
+        if (!reserve(command.id)) return
         when (command.type) {
-            CommandType.IM_DEACTIVATING -> activateComposer(page)
+            CommandType.IM_DEACTIVATING -> {
+                activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
+            }
             CommandType.NOTIFY_BUT_CONTINUE -> {
                 notifyOwner(command.id, command.message.orEmpty())
-                activateComposer(page)
+                activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_OWNER -> {
                 notifyOwner(command.id, command.message.orEmpty())
                 prefs.edit().putBoolean(ShouterState.SHOUTER_ENABLED, false).apply()
+                finishAttempt(command.id, true)
                 onStatus("Owner notified. Shouter automation is OFF.")
                 stop()
             }
         }
     }
 
-    private fun activateComposer(page: BrowserPageModel) {
+    private fun activateComposer(page: BrowserPageModel, completion: (Boolean) -> Unit) {
         val composerCandidates = page.controls.filter { control ->
             if (!control.enabled || !control.editable) return@filter false
             val description = (control.label + " " + control.placeholder).lowercase()
@@ -79,7 +83,8 @@ internal class InternalBrowserCommandMonitor(
                 description.contains("ask")
         }
         if (composerCandidates.size != 1) {
-            onStatus("Command detected, but the page composer was not uniquely identified.")
+            onStatus("Command detected, but the page composer was not uniquely identified. Will retry.")
+            completion(false)
             return
         }
 
@@ -89,43 +94,68 @@ internal class InternalBrowserCommandMonitor(
             "Wake up and read"
         ) { inserted ->
             if (!inserted) {
-                onStatus("Command detected, but text insertion failed.")
+                onStatus("Command detected, but text insertion failed. Will retry.")
+                completion(false)
                 return@enterText
             }
             handler.postDelayed({
+                if (!active) {
+                    completion(false)
+                    return@postDelayed
+                }
                 BrowserAutomationEngine.inspect(webView) { refreshed ->
-                    val sendCandidates = refreshed?.controls.orEmpty().filter { control ->
+                    if (!active || refreshed == null || refreshed.url != page.url) {
+                        onStatus("Page changed before Send could be confirmed. Will retry.")
+                        completion(false)
+                        return@inspect
+                    }
+                    val sendCandidates = refreshed.controls.filter { control ->
                         control.enabled &&
                             (control.tag == "button" || control.role == "button") &&
                             control.label.trim().lowercase() in SEND_LABELS
                     }
                     if (sendCandidates.size != 1) {
-                        onStatus("Text inserted, but a unique Send control was not identified.")
+                        onStatus("Text inserted, but a unique Send control was not identified. Will retry.")
+                        completion(false)
                         return@inspect
                     }
                     BrowserAutomationEngine.click(webView, sendCandidates.single().selector) { clicked ->
                         onStatus(
                             if (clicked) "Internal browser Send click dispatched."
-                            else "Internal browser Send click failed."
+                            else "Internal browser Send click failed. Will retry."
                         )
+                        completion(clicked)
                     }
                 }
             }, SEND_REFRESH_DELAY_MS)
         }
     }
 
-    private fun markHandled(id: String): Boolean = synchronized(HANDLED_LOCK) {
-        val ids = prefs.getString(HANDLED_IDS_KEY, "").orEmpty()
-            .split('\n').filter(String::isNotBlank)
-        if (id in ids) {
+    private fun reserve(id: String): Boolean = synchronized(HANDLED_LOCK) {
+        val handled = readIds(HANDLED_IDS_KEY)
+        val inFlight = readIds(IN_FLIGHT_IDS_KEY)
+        if (id in handled || id in inFlight) {
             false
         } else {
             prefs.edit()
-                .putString(HANDLED_IDS_KEY, (ids + id).takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
+                .putString(IN_FLIGHT_IDS_KEY, (inFlight + id).takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
                 .apply()
             true
         }
     }
+
+    private fun finishAttempt(id: String, succeeded: Boolean) = synchronized(HANDLED_LOCK) {
+        val inFlight = readIds(IN_FLIGHT_IDS_KEY).filterNot { it == id }
+        val handled = readIds(HANDLED_IDS_KEY).toMutableList()
+        if (succeeded && id !in handled) handled.add(id)
+        prefs.edit()
+            .putString(IN_FLIGHT_IDS_KEY, inFlight.joinToString("\n"))
+            .putString(HANDLED_IDS_KEY, handled.takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
+            .apply()
+    }
+
+    private fun readIds(key: String): List<String> =
+        prefs.getString(key, "").orEmpty().split('\n').filter(String::isNotBlank)
 
     private fun notifyOwner(commandId: String, message: String) {
         val channelId = "shouter_commands"
@@ -152,6 +182,7 @@ internal class InternalBrowserCommandMonitor(
         const val SEND_REFRESH_DELAY_MS = 700L
         const val MAX_REMEMBERED_IDS = 500
         const val HANDLED_IDS_KEY = "internal_browser_handled_ids"
+        const val IN_FLIGHT_IDS_KEY = "internal_browser_in_flight_ids"
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
         val HANDLED_LOCK = Any()
     }
