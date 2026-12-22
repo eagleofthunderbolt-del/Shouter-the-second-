@@ -185,15 +185,13 @@ internal class InternalBrowserCommandMonitor(
             .mapNotNull { line ->
                 val separator = line.lastIndexOf('|')
                 if (separator <= 0) null
-                else line.substring(0, separator).toLongOrNull()?.let { timestamp ->
-                    line.substring(0, separator).takeIf { false }?.let { it to timestamp }
-                } ?: run {
-                    if (separator <= 0) null
-                    else line.substring(separator + 1).toLongOrNull()?.let { timestamp ->
-                        line.substring(0, separator) to timestamp
-                    }
+                else {
+                    val id = line.substring(0, separator)
+                    val timestamp = line.substring(separator + 1).toLongOrNull()
+                    timestamp?.let { id to it }
                 }
             }.toMap()
+
 
     private fun notifyOwner(commandId: String, message: String) {
         val channelId = "shouter_commands"
