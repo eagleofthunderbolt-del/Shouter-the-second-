@@ -69,7 +69,7 @@ class BrowserWorkspaceActivity : Activity() {
         val restoreIds = savedInstanceState?.getStringArrayList(STATE_EXPANDED)
         val initialId = intent.getStringExtra(EXTRA_PROFILE_ID)
         val requested = restoreIds ?: listOfNotNull(initialId)
-        requested.distinct().take(MAX_ACTIVE_PANELS).forEach { id ->
+        requested.distinct().forEach { id ->
             panels[id]?.let(::expandPanel)
         }
     }
@@ -158,10 +158,6 @@ class BrowserWorkspaceActivity : Activity() {
     private fun expandPanel(panel: Panel) {
         if (panel.expanded) return
         panel.profile = BrowserProfileRepository.find(this, panel.profile.id) ?: panel.profile
-        if (expandedOrder.size >= MAX_ACTIVE_PANELS) {
-            expandedOrder.firstOrNull()?.let(panels::get)?.let(::collapsePanel)
-        }
-
         val webView = WebView(this)
         try {
             WebViewCompat.setProfile(webView, BrowserProfileRepository.profileName(panel.profile.id))
@@ -433,6 +429,5 @@ class BrowserWorkspaceActivity : Activity() {
     companion object {
         const val EXTRA_PROFILE_ID = "com.shouter.app.extra.WORKSPACE_PROFILE_ID"
         private const val STATE_EXPANDED = "workspace_expanded_profiles"
-        private const val MAX_ACTIVE_PANELS = 2
     }
 }
