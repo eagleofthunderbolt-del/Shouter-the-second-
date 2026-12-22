@@ -22,7 +22,7 @@ internal class InternalBrowserCommandMonitor(
     private val prefs = context.getSharedPreferences(ShouterState.PREFS, Context.MODE_PRIVATE)
     private var active = false
 
-    private val pollRunnable = object : Runnable {
+    private val pollRunnable: Runnable = object : Runnable {
         override fun run() {
             if (!active) return
             if (!prefs.getBoolean(ShouterState.SHOUTER_ENABLED, true)) {
