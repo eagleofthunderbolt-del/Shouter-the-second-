@@ -61,11 +61,11 @@ internal class InternalBrowserCommandMonitor(
                 activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_BUT_CONTINUE -> {
-                notifyOwner(command.id, command.message.orEmpty())
+                if (markNotified(command.id)) notifyOwner(command.id, command.message.orEmpty())
                 activateComposer(page) { succeeded -> finishAttempt(command.id, succeeded) }
             }
             CommandType.NOTIFY_OWNER -> {
-                notifyOwner(command.id, command.message.orEmpty())
+                if (markNotified(command.id)) notifyOwner(command.id, command.message.orEmpty())
                 prefs.edit().putBoolean(ShouterState.SHOUTER_ENABLED, false).apply()
                 finishAttempt(command.id, true)
                 onStatus("Owner notified. Shouter automation is OFF.")
@@ -133,29 +133,67 @@ internal class InternalBrowserCommandMonitor(
 
     private fun reserve(id: String): Boolean = synchronized(HANDLED_LOCK) {
         val handled = readIds(HANDLED_IDS_KEY)
-        val inFlight = readIds(IN_FLIGHT_IDS_KEY)
+        val now = System.currentTimeMillis()
+        val inFlight = readInFlight().filterValues { now - it < IN_FLIGHT_TTL_MS }.toMutableMap()
         if (id in handled || id in inFlight) {
+            prefs.edit().putString(
+                IN_FLIGHT_IDS_KEY,
+                inFlight.entries.joinToString("\n") { "${it.key}|${it.value}" }
+            ).apply()
             false
         } else {
-            prefs.edit()
-                .putString(IN_FLIGHT_IDS_KEY, (inFlight + id).takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
-                .apply()
+            inFlight[id] = now
+            prefs.edit().putString(
+                IN_FLIGHT_IDS_KEY,
+                inFlight.entries.takeLast(MAX_REMEMBERED_IDS)
+                    .joinToString("\n") { "${it.key}|${it.value}" }
+            ).apply()
             true
         }
     }
 
     private fun finishAttempt(id: String, succeeded: Boolean) = synchronized(HANDLED_LOCK) {
-        val inFlight = readIds(IN_FLIGHT_IDS_KEY).filterNot { it == id }
+        val inFlight = readInFlight().filterKeys { it != id }
         val handled = readIds(HANDLED_IDS_KEY).toMutableList()
         if (succeeded && id !in handled) handled.add(id)
         prefs.edit()
-            .putString(IN_FLIGHT_IDS_KEY, inFlight.joinToString("\n"))
+            .putString(
+                IN_FLIGHT_IDS_KEY,
+                inFlight.entries.joinToString("\n") { "${it.key}|${it.value}" }
+            )
             .putString(HANDLED_IDS_KEY, handled.takeLast(MAX_REMEMBERED_IDS).joinToString("\n"))
             .apply()
     }
 
+    private fun markNotified(id: String): Boolean = synchronized(HANDLED_LOCK) {
+        val notified = readIds(NOTIFIED_IDS_KEY)
+        if (id in notified) false else {
+            prefs.edit().putString(
+                NOTIFIED_IDS_KEY,
+                (notified + id).takeLast(MAX_REMEMBERED_IDS).joinToString("\n")
+            ).apply()
+            true
+        }
+    }
+
     private fun readIds(key: String): List<String> =
         prefs.getString(key, "").orEmpty().split('\n').filter(String::isNotBlank)
+
+    private fun readInFlight(): Map<String, Long> =
+        prefs.getString(IN_FLIGHT_IDS_KEY, "").orEmpty()
+            .lineSequence()
+            .mapNotNull { line ->
+                val separator = line.lastIndexOf('|')
+                if (separator <= 0) null
+                else line.substring(0, separator).toLongOrNull()?.let { timestamp ->
+                    line.substring(0, separator).takeIf { false }?.let { it to timestamp }
+                } ?: run {
+                    if (separator <= 0) null
+                    else line.substring(separator + 1).toLongOrNull()?.let { timestamp ->
+                        line.substring(0, separator) to timestamp
+                    }
+                }
+            }.toMap()
 
     private fun notifyOwner(commandId: String, message: String) {
         val channelId = "shouter_commands"
@@ -182,7 +220,9 @@ internal class InternalBrowserCommandMonitor(
         const val SEND_REFRESH_DELAY_MS = 700L
         const val MAX_REMEMBERED_IDS = 500
         const val HANDLED_IDS_KEY = "internal_browser_handled_ids"
+        const val NOTIFIED_IDS_KEY = "internal_browser_notified_ids"
         const val IN_FLIGHT_IDS_KEY = "internal_browser_in_flight_ids"
+        const val IN_FLIGHT_TTL_MS = 30_000L
         val SEND_LABELS = setOf("send", "send message", "send prompt", "submit")
         val HANDLED_LOCK = Any()
     }
