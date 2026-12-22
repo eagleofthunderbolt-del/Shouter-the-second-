@@ -35,7 +35,8 @@ internal class InternalBrowserCommandMonitor(
                 val command = page?.visibleText
                     ?.lineSequence()
                     ?.mapNotNull(CommandParser::parse)
-                    ?.firstOrNull()
+                    ?.distinctBy { it.id }
+                    ?.firstOrNull { candidate -> !isHandledOrInFlight(candidate.id) }
                 if (command != null && page != null) handle(command, page)
                 if (active) handler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
             }
@@ -160,6 +161,14 @@ internal class InternalBrowserCommandMonitor(
             .putString(PENDING_SEND_IDS_KEY, ids.joinToString("\n"))
             .remove(PENDING_SEND_URL_PREFIX + id)
             .apply()
+    }
+
+    private fun isHandledOrInFlight(id: String): Boolean = synchronized(HANDLED_LOCK) {
+        if (id in readIds(HANDLED_IDS_KEY)) return@synchronized true
+        val now = System.currentTimeMillis()
+        val inFlight = readInFlight().filterValues { now - it < IN_FLIGHT_TTL_MS }
+        if (id in inFlight) return@synchronized true
+        false
     }
 
     private fun reserve(id: String): Boolean = synchronized(HANDLED_LOCK) {
