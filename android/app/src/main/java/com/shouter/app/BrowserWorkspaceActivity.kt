@@ -260,6 +260,10 @@ class BrowserWorkspaceActivity : Activity() {
             }
         }
         panel.profile.lastUrl.takeIf(String::isNotBlank)?.let(webView::loadUrl)
+        // Panels can be added while this Activity is already resumed. Starting
+        // here ensures their command monitor is active immediately; start() is
+        // idempotent, so onResume may safely call it again.
+        panel.monitor?.start()
     }
 
     private fun collapsePanel(panel: Panel) {
