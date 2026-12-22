@@ -139,8 +139,8 @@ class BrowserManagerActivity : Activity() {
     }
 
     private fun open(profile: BrowserProfile) {
-        startActivity(Intent(this, InternalBrowserActivity::class.java).putExtra(
-            InternalBrowserActivity.EXTRA_PROFILE_ID, profile.id
+        startActivity(Intent(this, BrowserWorkspaceActivity::class.java).putExtra(
+            BrowserWorkspaceActivity.EXTRA_PROFILE_ID, profile.id
         ))
     }
 

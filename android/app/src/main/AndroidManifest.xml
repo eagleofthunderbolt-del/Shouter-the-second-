@@ -7,6 +7,9 @@
         android:label="Shouter"
         android:theme="@style/Theme.Shouter.Light">
         <activity
+            android:name=".BrowserWorkspaceActivity"
+            android:exported="false" />
+        <activity
             android:name=".BrowserManagerActivity"
             android:exported="false" />
         <activity
