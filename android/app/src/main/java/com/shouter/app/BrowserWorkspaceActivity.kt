@@ -450,6 +450,19 @@ class BrowserWorkspaceActivity : Activity() {
         panels.keys.toList().filterNot { it in currentIds }.forEach { id ->
             panels.remove(id)?.let { panel ->
                 panel.monitor?.stop()
+                // A profile may have been removed from another manager while
+                // this Activity was paused. Dispose any stale WebView as well,
+                // or it can keep the deleted WebKit profile alive in memory.
+                panel.webView?.let { webView ->
+                    (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+                    webView.stopLoading()
+                    webView.destroy()
+                }
+                panel.webView = null
+                panel.monitor = null
+                panel.address = null
+                panel.status = null
+                panel.expanded = false
                 panel.card.parent?.let { parent ->
                     (parent as? android.view.ViewGroup)?.removeView(panel.card)
                 }
