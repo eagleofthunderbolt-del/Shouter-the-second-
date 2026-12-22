@@ -145,8 +145,48 @@ class BrowserWorkspaceActivity : Activity() {
     }
 
     private fun addBrowser() {
+        val sites = AiChatbotCatalog.sites
+        val choices = (sites.map { "${it.name}  ·  ${it.description}" } + "Custom website…").toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Choose an AI chatbot")
+            .setItems(choices) { _, which ->
+                if (which == sites.size) {
+                    addCustomWebsite()
+                } else {
+                    val site = sites[which]
+                    createBrowserPanel(site.name, site.url)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun addCustomWebsite() {
+        val field = EditText(this).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            hint = "https://example.com"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add custom website")
+            .setMessage("Enter the chatbot website address. Shouter will create a separate login session for it.")
+            .setView(field)
+            .setPositiveButton("Open website") { _, _ ->
+                try {
+                    val url = BrowserProfileRepository.normalizeWebUrl(field.text.toString())
+                    val host = Uri.parse(url).host.orEmpty().removePrefix("www.")
+                    createBrowserPanel(host.ifBlank { "Custom website" }, url)
+                } catch (error: Exception) {
+                    Toast.makeText(this, error.message ?: "Enter a valid website address.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createBrowserPanel(label: String, url: String) {
         try {
-            val profile = BrowserProfileRepository.create(this)
+            val profile = BrowserProfileRepository.create(this, label, url)
             addPanel(profile)
             updateEmptyState()
             panels[profile.id]?.let(::expandPanel)
